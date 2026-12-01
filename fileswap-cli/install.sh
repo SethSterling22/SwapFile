@@ -136,4 +136,4 @@ fi
 
 say ""
 say "Installed $("$TARGET" --version 2>/dev/null || echo "fileswap $TAG") in $TARGET."
-say "Next: fileswap init --name <name> --server <host>:7341   (once), then: fileswap start"
+say "Next: fileswap init   (once; uses the public server www.fileswap.zip, or add --server <host>:7341 for your own), then: fileswap start"

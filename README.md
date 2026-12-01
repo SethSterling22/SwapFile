@@ -185,7 +185,7 @@ Integration tests (`node:test`) spawn the real server and exercise registration,
 [`fileswap-cli/`](fileswap-cli/README.md) is a single static binary that joins the same network as the web app, so files can go **from a browser straight to a Linux server** (or back, or between servers) from the terminal:
 
 ```bash
-fileswap init --name srv-01 --server 192.168.1.10:7341
+fileswap init                            # named after the host, on www.fileswap.zip (--server for your own)
 fileswap start                           # online in the background, no open ports
 fileswap sync <browser-code>             # pair; accept it in the browser
 fileswap tfr laptop ./backup.tar.gz      # send to a paired device; received files land in ~/FileSwap
@@ -308,7 +308,7 @@ Every page is served with a Content-Security-Policy (inline scripts allowed only
 - [x] **v1.1** — Several files and folders (pick or drag & drop), sent as one ZIP built on the sending device
 - [x] **v1.1** — Clipboard per device: texts and files (24 h, 500 MB) that paired devices can see, copy and download; last seen list shown greyed out while offline
 - [x] **v1.1** — Bidirectional transfer (one WebRTC connection per transfer, receipt ack + SHA-256)
-- [ ] **v1.2** — CLI node for Linux servers ([fileswap-cli](fileswap-cli/README.md))
+- [x] **v1.2** — CLI node for Linux servers ([fileswap-cli](fileswap-cli/README.md))
 - [x] **v1.2** — Image preview before download on receiver side: received images get a thumbnail and a viewer (up to 60 MB, 25 MB on phones)
 - [x] **v1.1** — Large files in the browser: written to disk (Origin Private File System) while receiving instead of kept in memory; browsers without it refuse files over 1.5 GB (512 MB on phones) up front
 - [x] **v1.1** — Hardened public server (Origin check, per-IP limit, CSP and security headers, self-hosted QR library) and a "new version, reload" notice

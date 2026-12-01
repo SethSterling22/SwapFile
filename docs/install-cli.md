@@ -17,11 +17,13 @@ Check it: `fileswap --version`.
 ## 2. Set it up (once)
 
 ```bash
-fileswap init --name office-server --server 192.168.1.10:7341
+fileswap init
 ```
 
-- `--name` is how other devices see this one (it can be changed later).
-- `--server` is your FileSwap server: `host:port`, or `https://fileswap.example.com` behind TLS.
+That is enough: the node is named after the machine and uses the public server, [www.fileswap.zip](https://www.fileswap.zip) — the same one the web app uses there.
+
+- `--name office-server` sets how other devices see this one (it can be changed later).
+- `--server 192.168.1.10:7341` uses your own FileSwap server instead: `host:port`, or `https://fileswap.example.com` behind TLS. Your devices must all use the same server. Run `fileswap init --server …` again at any time to switch; the device code stays the same.
 - Received files go to `~/FileSwap`; choose another folder with `--dir /path`.
 
 ## 3. Go online
