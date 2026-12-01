@@ -377,23 +377,59 @@ test('with PUBLIC_URL: sitemap, canonical URL, preview image and structured data
     assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Sitemap: https:\/\/www\.example\.org\/sitemap\.xml/);
     const sitemap = await fetch(`${base}/sitemap.xml`);
     assert.match(sitemap.headers.get('content-type'), /application\/xml/);
-    assert.match(await sitemap.text(), /<loc>https:\/\/www\.example\.org\/<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/);
+    const map = await sitemap.text();
+    for (const p of ['/', '/es', '/en']) {
+      assert.match(map, new RegExp(`<loc>https://www\\.example\\.org${p}</loc><lastmod>\\d{4}-\\d\\d-\\d\\d</lastmod>`));
+    }
+    assert.match(map, /<xhtml:link rel="alternate" hreflang="en" href="https:\/\/www\.example\.org\/en"\/>/);
     const res = await fetch(`${base}/`);
     const html = await res.text();
     assert.match(html, /<link rel="canonical" href="https:\/\/www\.example\.org\/" \/>/);
     assert.match(html, /<meta property="og:image" content="https:\/\/www\.example\.org\/og-image\.png" \/>/);
+    assert.match(html, /<link rel="alternate" hreflang="x-default" href="https:\/\/www\.example\.org\/" \/>/);
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1]);
-    assert.equal(ld['@type'], 'WebApplication');
-    assert.equal(ld.url, 'https://www.example.org/');
+    const app = ld['@graph'].find(n => n['@type'] === 'WebApplication');
+    assert.equal(app.url, 'https://www.example.org/');
+    assert.deepEqual(ld['@graph'].find(n => n['@type'] === 'Organization').sameAs, ['https://github.com/SethSterling22/SwapFile']);
     // The structured data is not a script the CSP has to allow, and the app scripts still are
     const csp = res.headers.get('content-security-policy');
     for (const [, body] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
       assert.ok(csp.includes(`'sha256-${crypto.createHash('sha256').update(body, 'utf8').digest('base64')}'`));
     }
+    // /en: the same app with an English <head>, its own canonical URL, and the same CSP
+    const en = await fetch(`${base}/en/`);
+    const enHtml = await en.text();
+    assert.equal(en.status, 200);
+    assert.match(enHtml, /<html lang="en">/);
+    assert.match(enHtml, /<title>FileSwap — Send files between your devices/);
+    assert.match(enHtml, /<link rel="canonical" href="https:\/\/www\.example\.org\/en" \/>/);
+    assert.match(enHtml, /<meta property="og:locale" content="en_US" \/>/);
+    assert.equal(en.headers.get('content-security-policy'), csp);
+    const es = await (await fetch(`${base}/es`)).text();
+    assert.match(es, /<html lang="es">/);
+    assert.match(es, /<link rel="canonical" href="https:\/\/www\.example\.org\/es" \/>/);
+    assert.equal((await fetch(`${base}/fr`)).status, 404);
     const img = await fetch(`${base}/og-image.png`);
     assert.equal(img.status, 200);
     assert.equal(img.headers.get('content-type'), 'image/png');
   } finally {
     s.proc.kill();
+  }
+});
+
+test('IndexNow: the key file is served only with PUBLIC_URL and a valid key', async () => {
+  const s = await startServer({ PUBLIC_URL: 'https://www.example.org', INDEXNOW_KEY: 'abc123-key-0001' });
+  try {
+    const res = await fetch(`http://localhost:${s.port}/abc123-key-0001.txt`);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), 'abc123-key-0001');
+  } finally {
+    s.proc.kill();
+  }
+  const bad = await startServer({ PUBLIC_URL: 'https://www.example.org', INDEXNOW_KEY: 'x/../y' });
+  try {
+    assert.equal((await fetch(`http://localhost:${bad.port}/x/../y.txt`)).status, 404);
+  } finally {
+    bad.proc.kill();
   }
 });

@@ -455,6 +455,16 @@
     }
     .guide-tip-text { flex: 1; min-width: 160px; }
     .guide-tip .btn-primary { width: auto; }
+    .landing { padding: 24px 22px; display: flex; flex-direction: column; gap: 12px; margin-top: 18px; line-height: 1.55; font-size: .92rem; }
+    .landing h2 { font-family: var(--font-title); font-size: 1.25rem; margin: 0; }
+    .landing h3 { font-family: var(--font-title); font-size: 1.05rem; margin: 8px 0 0; }
+    .landing p { margin: 0; }
+    .landing-features { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+    .landing-faq details { border-top: 1px dashed var(--border); padding: 8px 0; }
+    .landing-faq summary { cursor: pointer; font-weight: 700; }
+    .landing-faq details p { margin-top: 6px; color: var(--muted); }
+    .landing a { color: var(--blue-ink); }
+    .landing-langs { font-size: .8rem; color: var(--muted); text-align: center; }
     .setup-guide-link { font-size: .85rem; color: var(--blue-ink); text-align: center; text-decoration: underline; text-underline-offset: 3px; }
     .doc ol.guide-steps { padding-left: 20px; display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
     .doc ol.guide-steps strong { color: var(--ink); }
@@ -787,6 +797,30 @@
       <button class="btn btn-primary" id="setup-btn" data-i18n="setup.start">Comenzar →</button>
       <a href="#guide" class="setup-guide-link" data-info="guide" data-i18n="guide.how">¿Cómo funciona? Guía rápida</a>
     </div>
+
+    <!-- What FileSwap is: the first thing new visitors (and search engines) see -->
+    <section class="sheet landing" aria-labelledby="landing-title">
+      <h2 id="landing-title" data-i18n="landing.title">Pasa archivos entre tu móvil, tu PC y tus servidores</h2>
+      <p data-i18n-html="landing.intro">FileSwap envía archivos, carpetas y textos <strong>directamente de un dispositivo a otro</strong> (P2P), desde el navegador y sin crear una cuenta. Es como AirDrop, pero entre cualquier sistema: Android, iPhone, Windows, macOS y Linux. Una alternativa a WeTransfer o Snapdrop que no sube nada a la nube.</p>
+      <ul class="landing-features">
+        <li data-i18n-html="landing.f.e2e"><strong>🔒 Cifrado de extremo a extremo.</strong> Solo tus dos dispositivos pueden leer lo que envías, ni siquiera el servidor. Al vincularlos con el QR, la clave de cada uno queda verificada.</li>
+        <li data-i18n-html="landing.f.p2p"><strong>⚡ Directo, sin nube.</strong> Los archivos viajan por WebRTC de un dispositivo al otro; no se suben ni se guardan en ningún servidor.</li>
+        <li data-i18n-html="landing.f.noaccount"><strong>🧑‍💻 Sin cuenta ni instalación.</strong> Abre FileSwap en los dos dispositivos, escanea el QR y envía. Gratis y de código abierto.</li>
+        <li data-i18n-html="landing.f.big"><strong>📁 Archivos grandes y carpetas.</strong> Archivos de varios GB se escriben en disco mientras llegan, y varios archivos o una carpeta viajan juntos en un ZIP.</li>
+        <li data-i18n-html="landing.f.clip"><strong>📋 Clipboard compartido.</strong> Deja textos, enlaces o archivos durante 24 h para que tus otros dispositivos los copien.</li>
+        <li data-i18n-html="landing.f.cli"><strong>🐧 CLI para servidores Linux.</strong> Pasa archivos del navegador a un servidor (y al revés) desde la terminal, sin abrir puertos: <code>fileswap init</code> y <code>fileswap start</code>.</li>
+      </ul>
+      <h3 data-i18n="landing.faq">Preguntas frecuentes</h3>
+      <div class="landing-faq">
+        <details><summary data-i18n="landing.q.free">¿Es gratis?</summary><p data-i18n-html="landing.a.free">Sí. FileSwap es gratis, no tiene anuncios y su código está en <a href="https://github.com/SethSterling22/SwapFile" target="_blank" rel="noopener">GitHub</a>.</p></details>
+        <details><summary data-i18n="landing.q.where">¿Dónde se guardan mis archivos?</summary><p data-i18n-html="landing.a.where">En ningún servidor. Van directo al otro dispositivo, que los guarda en el navegador hasta que los descargas. El servidor solo ayuda a que los dos dispositivos se encuentren.</p></details>
+        <details><summary data-i18n="landing.q.devices">¿Funciona entre el móvil y el ordenador?</summary><p data-i18n-html="landing.a.devices">Sí, en cualquier navegador moderno: Chrome, Firefox, Safari o Edge, en Android, iPhone, Windows, macOS o Linux. Los dos dispositivos deben tener FileSwap abierto a la vez.</p></details>
+        <details><summary data-i18n="landing.q.size">¿Hay un límite de tamaño?</summary><p data-i18n-html="landing.a.size">No hay un límite fijo: depende del espacio libre del dispositivo que recibe. En una ventana privada, donde el navegador no deja escribir en disco, el máximo es 1,5 GB (512 MB en el móvil).</p></details>
+        <details><summary data-i18n="landing.q.self">¿Puedo usar mi propio servidor?</summary><p data-i18n-html="landing.a.self">Sí. El servidor es un contenedor Docker pequeño; la web y el CLI se conectan al que elijas.</p></details>
+        <details><summary data-i18n="landing.q.sensitive">¿Puedo enviar información sensible?</summary><p data-i18n-html="landing.a.sensitive">Las transferencias van cifradas de extremo a extremo, pero FileSwap no está pensado ni certificado para información regulada: no lo uses para datos médicos o de pacientes, financieros o documentos de identidad.</p></details>
+      </div>
+      <p class="landing-langs"><a href="/es" hreflang="es" lang="es">Español</a> · <a href="/en" hreflang="en" lang="en">English</a></p>
+    </section>
   </div>
 
   <!-- ───── HOME SCREEN ───── -->
@@ -1197,6 +1231,29 @@ const I18N = {
 
     'setup.title':        'Bienvenido a FileSwap',
     'setup.sub':          'Transferencia de archivos directa entre dispositivos, sin servidores en el medio. Este dispositivo recibirá un <strong>código único</strong> (UUID) para vincularse; el nombre es solo para reconocerlo.',
+    'landing.title':       'Pasa archivos entre tu móvil, tu PC y tus servidores',
+    'landing.intro':       'FileSwap envía archivos, carpetas y textos <strong>directamente de un dispositivo a otro</strong> (P2P), desde el navegador y sin crear una cuenta. Es como AirDrop, pero entre cualquier sistema: Android, iPhone, Windows, macOS y Linux. Una alternativa a WeTransfer o Snapdrop que no sube nada a la nube.',
+    'landing.f.e2e':       '<strong>🔒 Cifrado de extremo a extremo.</strong> Solo tus dos dispositivos pueden leer lo que envías, ni siquiera el servidor. Al vincularlos con el QR, la clave de cada uno queda verificada.',
+    'landing.f.p2p':       '<strong>⚡ Directo, sin nube.</strong> Los archivos viajan por WebRTC de un dispositivo al otro; no se suben ni se guardan en ningún servidor.',
+    'landing.f.noaccount': '<strong>🧑‍💻 Sin cuenta ni instalación.</strong> Abre FileSwap en los dos dispositivos, escanea el QR y envía. Gratis y de código abierto.',
+    'landing.f.big':       '<strong>📁 Archivos grandes y carpetas.</strong> Archivos de varios GB se escriben en disco mientras llegan, y varios archivos o una carpeta viajan juntos en un ZIP.',
+    'landing.f.clip':      '<strong>📋 Clipboard compartido.</strong> Deja textos, enlaces o archivos durante 24 h para que tus otros dispositivos los copien.',
+    'landing.f.cli':       '<strong>🐧 CLI para servidores Linux.</strong> Pasa archivos del navegador a un servidor (y al revés) desde la terminal, sin abrir puertos: <code>fileswap init</code> y <code>fileswap start</code>.',
+    'landing.faq':         'Preguntas frecuentes',
+    'landing.q.free':      '¿Es gratis?',
+    'landing.a.free':      'Sí. FileSwap es gratis, no tiene anuncios y su código está en <a href="https://github.com/SethSterling22/SwapFile" target="_blank" rel="noopener">GitHub</a>.',
+    'landing.q.where':     '¿Dónde se guardan mis archivos?',
+    'landing.a.where':     'En ningún servidor. Van directo al otro dispositivo, que los guarda en el navegador hasta que los descargas. El servidor solo ayuda a que los dos dispositivos se encuentren.',
+    'landing.q.devices':   '¿Funciona entre el móvil y el ordenador?',
+    'landing.a.devices':   'Sí, en cualquier navegador moderno: Chrome, Firefox, Safari o Edge, en Android, iPhone, Windows, macOS o Linux. Los dos dispositivos deben tener FileSwap abierto a la vez.',
+    'landing.q.size':      '¿Hay un límite de tamaño?',
+    'landing.a.size':      'No hay un límite fijo: depende del espacio libre del dispositivo que recibe. En una ventana privada, donde el navegador no deja escribir en disco, el máximo es 1,5 GB (512 MB en el móvil).',
+    'landing.q.self':      '¿Puedo usar mi propio servidor?',
+    'landing.a.self':      'Sí. El servidor es un contenedor Docker pequeño; la web y el CLI se conectan al que elijas.',
+    'landing.q.sensitive': '¿Puedo enviar información sensible?',
+    'landing.a.sensitive': 'Las transferencias van cifradas de extremo a extremo, pero FileSwap no está pensado ni certificado para información regulada: no lo uses para datos médicos o de pacientes, financieros o documentos de identidad.',
+    'meta.title':          'FileSwap — Pasa archivos entre tus dispositivos, P2P y sin cuenta',
+    'meta.description':    'Pasa archivos y textos entre tu móvil, tu PC y tus servidores, directo de dispositivo a dispositivo (P2P). Sin cuenta, sin subir nada a la nube y gratis.',
     'setup.nameLabel':    'Nombre de este dispositivo',
     'setup.placeholder':  'Ej: PC Oficina, MacBook Ana…',
     'setup.replyTo':      'Responder a: {name}',
@@ -1418,6 +1475,29 @@ const I18N = {
 
     'setup.title':        'Welcome to FileSwap',
     'setup.sub':          'Direct file transfer between devices, with no servers in the middle. This device will get a <strong>unique code</strong> (UUID) for linking; the name is just to recognize it.',
+    'landing.title':       'Send files between your phone, your computer and your servers',
+    'landing.intro':       'FileSwap sends files, folders and texts <strong>straight from one device to another</strong> (P2P), from the browser and without an account. It is like AirDrop, but between any systems: Android, iPhone, Windows, macOS and Linux. An alternative to WeTransfer or Snapdrop that uploads nothing to the cloud.',
+    'landing.f.e2e':       '<strong>🔒 End-to-end encrypted.</strong> Only your two devices can read what you send, not even the server. Linking them with the QR code verifies each one’s key.',
+    'landing.f.p2p':       '<strong>⚡ Direct, no cloud.</strong> Files travel over WebRTC from one device to the other; they are never uploaded or stored on a server.',
+    'landing.f.noaccount': '<strong>🧑‍💻 No account, nothing to install.</strong> Open FileSwap on both devices, scan the QR code and send. Free and open source.',
+    'landing.f.big':       '<strong>📁 Large files and folders.</strong> Files of several GB are written to disk as they arrive, and several files or a folder travel together in one ZIP.',
+    'landing.f.clip':      '<strong>📋 Shared clipboard.</strong> Leave texts, links or files for 24 h for your other devices to copy.',
+    'landing.f.cli':       '<strong>🐧 CLI for Linux servers.</strong> Send files from the browser to a server (and back) from the terminal, with no open ports: <code>fileswap init</code> and <code>fileswap start</code>.',
+    'landing.faq':         'Frequently asked questions',
+    'landing.q.free':      'Is it free?',
+    'landing.a.free':      'Yes. FileSwap is free, has no ads, and its code is on <a href="https://github.com/SethSterling22/SwapFile" target="_blank" rel="noopener">GitHub</a>.',
+    'landing.q.where':     'Where are my files stored?',
+    'landing.a.where':     'On no server. They go straight to the other device, which keeps them in the browser until you download them. The server only helps the two devices find each other.',
+    'landing.q.devices':   'Does it work between a phone and a computer?',
+    'landing.a.devices':   'Yes, in any modern browser: Chrome, Firefox, Safari or Edge, on Android, iPhone, Windows, macOS or Linux. Both devices need FileSwap open at the same time.',
+    'landing.q.size':      'Is there a size limit?',
+    'landing.a.size':      'There is no fixed limit: it depends on the free space of the receiving device. In a private window, where the browser does not allow writing to disk, the maximum is 1.5 GB (512 MB on phones).',
+    'landing.q.self':      'Can I run my own server?',
+    'landing.a.self':      'Yes. The server is a small Docker container; the web app and the CLI connect to whichever you choose.',
+    'landing.q.sensitive': 'Can I send sensitive information?',
+    'landing.a.sensitive': 'Transfers are end-to-end encrypted, but FileSwap is not designed or certified for regulated information: do not use it for medical or patient data, financial data or identity documents.',
+    'meta.title':          'FileSwap — Send files between your devices, P2P and without an account',
+    'meta.description':    'Send files and texts between your phone, your computer and your servers, straight from device to device (P2P). No account, nothing uploaded to the cloud, and free.',
     'setup.nameLabel':    'Name of this device',
     'setup.placeholder':  'e.g. Office PC, Ana’s MacBook…',
     'setup.replyTo':      'Replying to: {name}',
@@ -1631,7 +1711,12 @@ const I18N = {
 };
 
 // Saved choice, else the first Spanish/English entry in the browser's languages, else English
+// /es and /en always show that language (search engines index each one);
+// / follows the saved choice or the browser
+const PATH_LANG = { '/es': 'es', '/en': 'en' }[location.pathname.replace(/\/+$/, '')] || null;
+
 function detectLang() {
+  if (PATH_LANG) return PATH_LANG;
   try {
     const saved = localStorage.getItem(LANG_KEY);
     if (saved in I18N) return saved;
@@ -3771,6 +3856,8 @@ function closeInfo() {
 function applyLang(next) {
   lang = next;
   document.documentElement.lang = lang;
+  document.title = t('meta.title');
+  document.querySelector('meta[name="description"]')?.setAttribute('content', t('meta.description'));
   for (const el of document.querySelectorAll('[data-i18n]'))             el.textContent = t(el.dataset.i18n);
   for (const el of document.querySelectorAll('[data-i18n-html]'))        el.innerHTML   = t(el.dataset.i18nHtml);
   for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
@@ -3871,6 +3958,7 @@ pairCodeInput.addEventListener('keydown', (e) => {
 document.getElementById('lang-toggle').addEventListener('click', () => {
   const next = lang === 'es' ? 'en' : 'es';
   try { localStorage.setItem(LANG_KEY, next); } catch {}
+  if (PATH_LANG) history.replaceState(null, '', `/${next}${location.search}${location.hash}`);
   applyLang(next);
 });
 

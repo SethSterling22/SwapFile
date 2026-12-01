@@ -2,6 +2,8 @@
 
 > Peer-to-peer anonymous file transfer between devices — no accounts, no cloud storage, no file content ever touches the server.
 
+**Use it now: [www.fileswap.zip](https://www.fileswap.zip)** ([English](https://www.fileswap.zip/en) · [Español](https://www.fileswap.zip/es)) — open it on two devices, scan the QR code and send. Linux servers: `curl -fsSL https://raw.githubusercontent.com/SethSterling22/SwapFile/main/fileswap-cli/install.sh | sh`, then `fileswap init` and `fileswap start`.
+
 FileSwap connects two browser sessions directly using WebRTC DataChannels. The server's only job is to broker the initial handshake (WebRTC signaling). Once the connection is established, the server is out of the picture entirely.
 
 ---
@@ -141,7 +143,7 @@ fileswap/
 
 | Concern | Implementation |
 |---|---|
-| Static file serving | Minimal built-in HTTP; the app at `/` (pairing links are `/?pair=…`), `robots.txt`, `sitemap.xml` with `PUBLIC_URL`, real 404 elsewhere |
+| Static file serving | Minimal built-in HTTP; the app at `/`, `/es` and `/en` (pairing links are `/?pair=…`), `robots.txt`, `sitemap.xml` with `PUBLIC_URL`, real 404 elsewhere |
 | Device registry | `Map<deviceId, {ws, name, pairedIds, pendingFrom}>` — in-memory, no persistence. `deviceId` is derived from a client secret (SHA-256) |
 | Presence | On connect: notifies paired devices online. On disconnect: broadcasts offline |
 | Pairing | Relays `pair-request` / `pair-accept` / `pair-reject` between devices |
@@ -277,9 +279,10 @@ Copy `server/.env.example` → `server/.env`.
 | `METRICS_PORT` | *(off)* | Port for anonymous Prometheus metrics at `/metrics`, on its own listener. Keep it private (LAN/VPN), never behind the public proxy. See [monitoring](fileswap/monitoring/README.md) |
 | `METRICS_TOKEN` | *(empty)* | Optional bearer token required on `/metrics` |
 | `TZ` | system | Time zone for when "today" and "this week" start in the distinct-device counts |
-| `PUBLIC_URL` | *(empty)* | Public address of the app, e.g. `https://www.fileswap.zip`: enables `/sitemap.xml` and puts the canonical URL, the link-preview image (`og-image.png`) and structured data in the page |
+| `PUBLIC_URL` | *(empty)* | Public address of the app, e.g. `https://www.fileswap.zip`: enables `/sitemap.xml` and puts the canonical URL, the `hreflang` alternates, the link-preview image (`og-image.png`) and structured data in the page |
+| `INDEXNOW_KEY` | *(empty)* | With `PUBLIC_URL`: an [IndexNow](https://www.indexnow.org) key (8–128 letters, digits or dashes), served at `/<key>.txt`. On start the server announces `/`, `/es` and `/en` to IndexNow search engines (Bing, Yandex, Seznam…). It is public by design: `openssl rand -hex 16` |
 
-**Search engines:** the page has a title, description and Open Graph / Twitter tags for link previews; `/robots.txt` allows the app (and, with `PUBLIC_URL`, points to the sitemap). Only `/` is the app — pairing links are `/?pair=…` — so any other path is a real `404`.
+**Search engines:** the page has a title, description and Open Graph / Twitter tags for link previews, and the first screen explains what FileSwap is, with a short FAQ, as plain HTML. `/` follows the visitor's language (`x-default`); `/es` and `/en` always show Spanish or English, each with its own `<head>` and canonical URL, linked with `hreflang`. `/robots.txt` allows the app (and, with `PUBLIC_URL`, points to the sitemap, which lists the three). Structured data describes the web app, the site and the project, linked to the GitHub repository. The app is only at `/`, `/es` and `/en` — pairing links are `/?pair=…` — so any other path is a real `404`.
 
 Every page is served with a Content-Security-Policy (inline scripts allowed only by their SHA-256), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer` and `Permissions-Policy`. No third-party script is loaded: the QR library is self-hosted in [`client/vendor/`](fileswap/client/vendor/README.md) with Subresource Integrity.
 
