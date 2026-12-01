@@ -41,6 +41,10 @@ const MAX_CONN_PER_IP = parseInt(process.env.MAX_CONN_PER_IP ?? '20', 10);
 // (canonical URL, preview image); empty keeps the server address-agnostic.
 const PUBLIC_URL      = /^https?:\/\/[^\s/]+$/i.test((process.env.PUBLIC_URL ?? '').replace(/\/+$/, ''))
   ? process.env.PUBLIC_URL.replace(/\/+$/, '') : '';
+// IndexNow key (8–128 letters, digits or dashes): with PUBLIC_URL, the server
+// serves it at /<key>.txt and, on start, tells Bing, Yandex, Seznam… that the
+// pages may have changed. Google does not use IndexNow.
+const INDEXNOW_KEY    = PUBLIC_URL && /^[A-Za-z0-9-]{8,128}$/.test(process.env.INDEXNOW_KEY ?? '') ? process.env.INDEXNOW_KEY : '';
 // Anonymous usage counters for Prometheus, on their own port (off when empty).
 // Never publish it through the reverse proxy; METRICS_TOKEN adds a bearer token.
 const METRICS_PORT    = parseInt(process.env.METRICS_PORT ?? '', 10);
@@ -114,27 +118,71 @@ const MIME = {
 
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// The page in each language: / follows the visitor's browser (x-default) and
+// is in Spanish without JavaScript; /es and /en always show that language.
+const PAGE_LANGS = { '/': 'es', '/es': 'es', '/en': 'en' };
+
+// The English page's <head> (index.html carries the Spanish one)
+const HEAD_EN = {
+  title: 'FileSwap — Send files between your devices, P2P and without an account',
+  description: 'Send files and texts between your phone, your computer and your servers, straight from device to device (P2P). No account, nothing uploaded to the cloud, and free.',
+  ogTitle: 'FileSwap — Send files between your devices',
+  ogDescription: 'Straight from device to device (P2P), without an account and free. In the browser or with a CLI for Linux servers.',
+  twDescription: 'Straight from device to device (P2P), without an account and free.',
+};
+
+function englishHead(html) {
+  const attr = (v) => escapeHtml(v);
+  return html
+    .replace('<html lang="es">', '<html lang="en">')
+    .replace(/<title>[^<]*<\/title>/, `<title>${attr(HEAD_EN.title)}</title>`)
+    .replace(/(<meta name="description" content=")[^"]*/, `$1${attr(HEAD_EN.description)}`)
+    .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(HEAD_EN.ogTitle)}`)
+    .replace(/(<meta property="og:description" content=")[^"]*/, `$1${attr(HEAD_EN.ogDescription)}`)
+    .replace(/(<meta name="twitter:title" content=")[^"]*/, `$1${attr(HEAD_EN.ogTitle)}`)
+    .replace(/(<meta name="twitter:description" content=")[^"]*/, `$1${attr(HEAD_EN.twDescription)}`)
+    .replace(/(<meta property="og:locale" content=")[^"]*/, '$1en_US')
+    .replace(/(<meta property="og:locale:alternate" content=")[^"]*/, '$1es_ES');
+}
+
+const REPO_URL = 'https://github.com/SethSterling22/SwapFile';
+
 // Tags that need the app's absolute address, put where index.html has the
 // __FILESWAP_SEO__ placeholder
-function seoTags() {
+function seoTags(pagePath) {
   if (!PUBLIC_URL) return '';
-  const url = escapeHtml(PUBLIC_URL + '/');
+  const lang = PAGE_LANGS[pagePath];
+  const url = escapeHtml(PUBLIC_URL + pagePath);
   const image = escapeHtml(PUBLIC_URL + '/og-image.png');
+  const home = PUBLIC_URL + '/';
   const ld = JSON.stringify({
     '@context': 'https://schema.org',
-    '@type': 'WebApplication',
-    name: 'FileSwap',
-    url: PUBLIC_URL + '/',
-    image: PUBLIC_URL + '/og-image.png',
-    description: 'Pasa archivos y textos entre tus dispositivos, directo y sin cuenta: peer to peer en el navegador o con un CLI para servidores Linux.',
-    applicationCategory: 'UtilitiesApplication',
-    operatingSystem: 'Any (web browser), Linux (CLI)',
-    inLanguage: ['es', 'en'],
-    isAccessibleForFree: true,
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    '@graph': [
+      {
+        '@type': 'WebApplication',
+        '@id': `${home}#app`,
+        name: 'FileSwap',
+        url: PUBLIC_URL + pagePath,
+        image: PUBLIC_URL + '/og-image.png',
+        description: lang === 'en'
+          ? 'Send files and texts between your devices, directly and without an account: peer to peer and end-to-end encrypted, in the browser or with a CLI for Linux servers.'
+          : 'Pasa archivos y textos entre tus dispositivos, directo y sin cuenta: peer to peer y cifrado de extremo a extremo, en el navegador o con un CLI para servidores Linux.',
+        applicationCategory: 'UtilitiesApplication',
+        operatingSystem: 'Any (web browser), Linux (CLI)',
+        inLanguage: ['es', 'en'],
+        isAccessibleForFree: true,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        publisher: { '@id': `${home}#org` },
+      },
+      { '@type': 'WebSite', '@id': `${home}#site`, name: 'FileSwap', alternateName: 'fileswap.zip', url: home, inLanguage: ['es', 'en'], publisher: { '@id': `${home}#org` } },
+      { '@type': 'Organization', '@id': `${home}#org`, name: 'FileSwap', url: home, logo: PUBLIC_URL + '/og-image.png', sameAs: [REPO_URL] },
+    ],
   }).replace(/</g, '\\u003c');
   return [
     `<link rel="canonical" href="${url}" />`,
+    `<link rel="alternate" hreflang="es" href="${escapeHtml(PUBLIC_URL + '/es')}" />`,
+    `<link rel="alternate" hreflang="en" href="${escapeHtml(PUBLIC_URL + '/en')}" />`,
+    `<link rel="alternate" hreflang="x-default" href="${escapeHtml(home)}" />`,
     `<meta property="og:url" content="${url}" />`,
     `<meta property="og:image" content="${image}" />`,
     '<meta property="og:image:width" content="1200" />',
@@ -147,18 +195,24 @@ function seoTags() {
 // index.html is read again when it changes on disk. Its hash is the app
 // version: injected into the page and sent on register, so open tabs can tell
 // they are outdated after an update.
-let indexCache = { mtimeMs: -1, html: '', version: '' };
+let indexCache = { mtimeMs: -1, pages: {}, version: '' };
 function loadIndex() {
   const file = path.join(CLIENT_DIR, 'index.html');
   const { mtimeMs } = fs.statSync(file);
   if (mtimeMs !== indexCache.mtimeMs) {
     const raw = fs.readFileSync(file, 'utf8');
     const version = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12);
-    const html = raw.replace('__FILESWAP_VERSION__', version).replace('<!-- __FILESWAP_SEO__ -->', seoTags());
-    // The page's inline scripts are allowed by hash, so no 'unsafe-inline' for scripts
-    const scriptHashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    const base = raw.replace('__FILESWAP_VERSION__', version);
+    const pages = {};
+    for (const [pagePath, lang] of Object.entries(PAGE_LANGS)) {
+      const html = base.replace('<!-- __FILESWAP_SEO__ -->', seoTags(pagePath));
+      pages[pagePath] = lang === 'en' ? englishHead(html) : html;
+    }
+    // The page's inline scripts are allowed by hash, so no 'unsafe-inline' for
+    // scripts (the same in every language: only the <head> text changes)
+    const scriptHashes = [...pages['/'].matchAll(/<script>([\s\S]*?)<\/script>/g)]
       .map(m => `'sha256-${crypto.createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
-    indexCache = { mtimeMs, html, version, scriptHashes, updated: new Date(mtimeMs).toISOString().slice(0, 10) };
+    indexCache = { mtimeMs, pages, version, scriptHashes, updated: new Date(mtimeMs).toISOString().slice(0, 10) };
   }
   return indexCache;
 }
@@ -194,9 +248,14 @@ function robotsTxt() {
 }
 
 function sitemapXml() {
+  const { updated } = loadIndex();
+  const alternates = [['es', '/es'], ['en', '/en'], ['x-default', '/']]
+    .map(([lang, p]) => `<xhtml:link rel="alternate" hreflang="${lang}" href="${escapeHtml(PUBLIC_URL + p)}"/>`).join('');
+  const urls = Object.keys(PAGE_LANGS)
+    .map(p => `  <url><loc>${escapeHtml(PUBLIC_URL + p)}</loc><lastmod>${updated}</lastmod>${alternates}</url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${escapeHtml(PUBLIC_URL + '/')}</loc><lastmod>${loadIndex().updated}</lastmod></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${urls}
 </urlset>
 `;
 }
@@ -213,7 +272,7 @@ function sendText(res, status, type, body) {
   res.end(body);
 }
 
-function sendIndex(req, res) {
+function sendIndex(req, res, pagePath = '/') {
   let page;
   try { page = loadIndex(); } catch { res.writeHead(404); res.end('Not found'); return; }
   const host = String(req.headers.host ?? '').replace(/[^\w.:\[\]-]/g, '');
@@ -231,7 +290,7 @@ function sendIndex(req, res) {
   ].join('; '));
   res.setHeader('Cache-Control', 'no-cache'); // always revalidate: updates show up on reload
   res.writeHead(200, { 'Content-Type': MIME['.html'] });
-  res.end(page.html);
+  res.end(page.pages[pagePath]);
 }
 
 const server = http.createServer((req, res) => {
@@ -254,6 +313,9 @@ const server = http.createServer((req, res) => {
   // Static file serving
   const urlPath = req.url.split('?')[0];
   if (urlPath === '/' || urlPath === '/index.html') { sendIndex(req, res); return; }
+  const langPath = urlPath.replace(/\/+$/, '');
+  if (langPath in PAGE_LANGS && langPath !== '') { sendIndex(req, res, langPath); return; }
+  if (INDEXNOW_KEY && urlPath === `/${INDEXNOW_KEY}.txt`) { sendText(res, 200, MIME['.txt'], INDEXNOW_KEY); return; }
   if (urlPath === '/robots.txt') { sendText(res, 200, MIME['.txt'], robotsTxt()); return; }
   if (urlPath === '/sitemap.xml') {
     if (PUBLIC_URL) sendText(res, 200, MIME['.xml'], sitemapXml());
@@ -578,12 +640,33 @@ metrics.setup({
 });
 const metricsServer = Number.isInteger(METRICS_PORT) && METRICS_PORT > 0 ? metrics.listen(METRICS_PORT, METRICS_TOKEN) : null;
 
+// Tells IndexNow search engines about the pages (no user data: only our own URLs)
+async function pingIndexNow() {
+  try {
+    const res = await fetch('https://api.indexnow.org/indexnow', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({
+        host: new URL(PUBLIC_URL).host,
+        key: INDEXNOW_KEY,
+        keyLocation: `${PUBLIC_URL}/${INDEXNOW_KEY}.txt`,
+        urlList: Object.keys(PAGE_LANGS).map(p => PUBLIC_URL + p),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    console.log(`IndexNow: ${res.status}`);
+  } catch (err) {
+    console.warn(`IndexNow: ${err.message}`);
+  }
+}
+
 server.listen(PORT, () => {
   console.log(`\n✅  FileSwap server listening on http://localhost:${PORT}`);
   console.log(`   WebSocket endpoint: ws://localhost:${PORT}/ws`);
   console.log(`   Health check:       http://localhost:${PORT}/health`);
   if (metricsServer) console.log(`   Metrics:            http://localhost:${METRICS_PORT}/metrics (not on the public port)`);
   console.log('');
+  if (INDEXNOW_KEY) setTimeout(pingIndexNow, 30_000).unref(); // once the proxy can reach us
 });
 
 process.on('SIGTERM', () => { server.close(); process.exit(0); });
