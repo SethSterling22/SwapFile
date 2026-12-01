@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"sync"
 
 	"github.com/pion/webrtc/v4"
@@ -17,11 +18,16 @@ var ICEServers = []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:1930
 
 const maxQueuedCandidates = 64
 
+// ErrSignature is returned by Handle when an offer or answer from a peer with
+// a pinned key has a missing or wrong signature (docs/protocol.md §6).
+var ErrSignature = errors.New("missing or invalid signature")
+
 // Signal is the `data` of a signal message.
 type Signal struct {
 	Type      string                   `json:"type"` // offer | answer | candidate | abort
 	SDP       string                   `json:"sdp,omitempty"`
 	TID       string                   `json:"tid,omitempty"`
+	Sig       string                   `json:"sig,omitempty"` // v2: signature of an offer or answer
 	Candidate *webrtc.ICECandidateInit `json:"candidate,omitempty"`
 	Reason    string                   `json:"reason,omitempty"` // abort only
 	// Kind is set on the offer of a non-file connection: "clip" browses or
@@ -48,7 +54,13 @@ type Conn struct {
 	PC   *webrtc.PeerConnection
 	TID  string
 	Kind string // sent with the offer, see Signal.Kind
-	send func(Signal) error
+	// Sign returns the signature that goes with an offer or answer (type, sdp);
+	// nil sends none.
+	Sign func(typ, sdp string) (string, error)
+	// Verify checks the signature of a received offer or answer before it is
+	// applied, returning ErrSignature if it is not acceptable; nil accepts any.
+	Verify func(typ, sdp, sig string) error
+	send   func(Signal) error
 
 	mu        sync.Mutex
 	remoteSet bool
@@ -82,13 +94,34 @@ func (c *Conn) Offer() error {
 	if err := c.PC.SetLocalDescription(offer); err != nil {
 		return err
 	}
-	return c.send(Signal{Type: "offer", SDP: offer.SDP, TID: c.TID, Kind: c.Kind})
+	sig, err := c.sign("offer", offer.SDP)
+	if err != nil {
+		return err
+	}
+	return c.send(Signal{Type: "offer", SDP: offer.SDP, TID: c.TID, Kind: c.Kind, Sig: sig})
+}
+
+func (c *Conn) sign(typ, sdp string) (string, error) {
+	if c.Sign == nil {
+		return "", nil
+	}
+	return c.Sign(typ, sdp)
+}
+
+func (c *Conn) verify(typ string, s Signal) error {
+	if c.Verify == nil {
+		return nil
+	}
+	return c.Verify(typ, s.SDP, s.Sig)
 }
 
 // Handle applies an offer, answer or candidate from the other side.
 func (c *Conn) Handle(s Signal) error {
 	switch s.Type {
 	case "offer":
+		if err := c.verify("offer", s); err != nil {
+			return err
+		}
 		if err := c.setRemote(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: s.SDP}); err != nil {
 			return err
 		}
@@ -99,13 +132,20 @@ func (c *Conn) Handle(s Signal) error {
 		if err := c.PC.SetLocalDescription(answer); err != nil {
 			return err
 		}
-		return c.send(Signal{Type: "answer", SDP: answer.SDP, TID: c.TID})
+		sig, err := c.sign("answer", answer.SDP)
+		if err != nil {
+			return err
+		}
+		return c.send(Signal{Type: "answer", SDP: answer.SDP, TID: c.TID, Sig: sig})
 	case "answer":
 		c.mu.Lock()
 		done := c.remoteSet
 		c.mu.Unlock()
 		if done {
 			return nil
+		}
+		if err := c.verify("answer", s); err != nil {
+			return err
 		}
 		return c.setRemote(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: s.SDP})
 	case "candidate":

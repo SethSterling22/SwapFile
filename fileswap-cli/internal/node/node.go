@@ -8,6 +8,7 @@ package node
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"errors"
 	"fmt"
 	"os"
@@ -17,7 +18,9 @@ import (
 	"time"
 
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/clip"
+	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/e2e"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/identity"
+	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/peer"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/signaling"
 )
 
@@ -33,6 +36,9 @@ const (
 	CodeBusy           = "BUSY"            // another pairing request is pending
 	CodeReplaced       = "REPLACED"        // another process took over this identity
 	CodeAlreadyRunning = "ALREADY_RUNNING" // a listen is already running for this identity
+	CodeKeyMismatch    = "KEY_MISMATCH"    // the device's key is not the one in the pairing link
+	CodeKeyChanged     = "KEY_CHANGED"     // the paired device presented another key: blocked until verified
+	CodeE2EFailed      = "E2E_FAILED"      // a missing or wrong signature (also an abort reason)
 )
 
 // Error carries a code the CLI can translate, plus an optional detail
@@ -76,6 +82,9 @@ type Peer struct {
 	Name   string `json:"name"`
 	Kind   string `json:"kind,omitempty"`
 	Online bool   `json:"online"`
+	// E2E is the state of the device's key: identity.KeyNone, KeyUnverified,
+	// KeyVerified or KeyChanged ("" from an older node).
+	E2E string `json:"e2e,omitempty"`
 }
 
 // Status describes a running node.
@@ -97,6 +106,7 @@ type Node struct {
 	opts   Options
 	client *signaling.Client
 	since  time.Time
+	key    *ecdsa.PrivateKey // signs offers and answers (protocol v2)
 
 	mu        sync.Mutex
 	id        *identity.Identity // last loaded copy; changes go through identity.Update
@@ -115,8 +125,11 @@ type Node struct {
 }
 
 type pendingSync struct {
-	code   string
-	result chan syncResult
+	code string
+	// fingerprint is the key fingerprint from the pairing link: the accepted
+	// device must present a key that has it ("" = nothing to check against).
+	fingerprint string
+	result      chan syncResult
 }
 
 type syncResult struct {
@@ -133,12 +146,17 @@ func New(opts Options) (*Node, error) {
 	if opts.Log == nil {
 		opts.Log = func(string, ...any) {}
 	}
-	n := &Node{opts: opts, id: id, presence: map[string]bool{}, transfers: map[string]*xfer{}, goneLog: map[string]*time.Timer{}, clipWaits: map[string]*clipWait{}, onlineCh: make(chan struct{}), since: time.Now()}
+	key, err := id.SigningKey()
+	if err != nil {
+		return nil, err
+	}
+	n := &Node{opts: opts, id: id, key: key, presence: map[string]bool{}, transfers: map[string]*xfer{}, goneLog: map[string]*time.Timer{}, clipWaits: map[string]*clipWait{}, onlineCh: make(chan struct{}), since: time.Now()}
 	n.client = &signaling.Client{
 		URL:       id.Server,
 		Secret:    id.Secret,
 		Hello:     n.hello,
 		Kind:      id.KindOrDefault(),
+		Key:       id.PublicKey(),
 		OnMessage: n.handle,
 		OnState:   n.setOnline,
 		UserAgent: "fileswap/" + opts.Version,
@@ -261,6 +279,9 @@ func (n *Node) handle(m signaling.Msg) {
 				return nil
 			})
 		}
+		if m.Online {
+			n.observeKey(m.DeviceID, validKey(m.Key))
+		}
 		if was != m.Online {
 			n.logPresence(m.DeviceID, m.Online)
 		}
@@ -268,18 +289,29 @@ func (n *Node) handle(m signaling.Msg) {
 	case "pair-request":
 		code, name := m.Peer()
 		if identity.IsDeviceID(code) && n.opts.HandleRequests {
-			go n.answerRequest(code, name)
+			go n.answerRequest(code, name, validKey(m.PeerInfo().Key), m.Proof)
 		}
 
 	case "pair-accepted":
-		code, name := m.Peer()
+		info := m.PeerInfo()
+		code, name, key := info.ID, info.Name, validKey(info.Key)
 		n.mu.Lock()
 		p := n.pending
 		n.mu.Unlock()
 		if p == nil || p.code != code {
 			return
 		}
-		err := n.update(func(id *identity.Identity) error { id.SetPair(code, name); return nil })
+		if p.fingerprint != "" && !e2e.FingerprintMatches(key, p.fingerprint) {
+			// Not the device the link described: do not keep the pairing
+			_ = n.client.Send(context.Background(), map[string]string{"type": "unpair", "with": code})
+			p.result <- syncResult{name: name, err: errf(CodeKeyMismatch, name)}
+			return
+		}
+		err := n.update(func(id *identity.Identity) error {
+			id.SetPair(code, name)
+			id.PinKey(code, key, p.fingerprint != "") // verified when the link vouched for it
+			return nil
+		})
 		if err == nil {
 			_ = n.client.Register(context.Background())
 		}
@@ -373,9 +405,18 @@ func (n *Node) peerName(code string) string {
 
 // answerRequest accepts already-paired and allowed devices, asks Decide for
 // the rest, and rejects when there is no one to ask.
-func (n *Node) answerRequest(code, name string) {
+//
+// key and proof come with the request (protocol v2): the key is pinned for a
+// new pair, verified when the proof shows the requester used our pairing link.
+func (n *Node) answerRequest(code, name, key, proof string) {
 	id := n.reload() // pick up `fileswap allow` run while we were online
 	label := fmt.Sprintf("%s (%s)", name, code)
+	verified := false
+	if key != "" && proof != "" {
+		if verified = e2e.CheckProof(id.PairToken, code, id.ID(), key, proof); !verified {
+			n.opts.Log("proofBad", label)
+		}
+	}
 	var accept bool
 	switch {
 	case id.Allowed(code):
@@ -403,7 +444,16 @@ func (n *Node) answerRequest(code, name string) {
 		n.opts.Log("acceptFailed", label, err.Error())
 		return
 	}
-	if err := n.update(func(id *identity.Identity) error { id.SetPair(code, name); return nil }); err != nil {
+	if err := n.update(func(id *identity.Identity) error {
+		// An existing pair keeps its pinned key: a different one shows up as "changed"
+		if !id.HasPair(code) {
+			id.SetPair(code, name)
+			id.PinKey(code, key, verified)
+		} else {
+			id.SetPair(code, name)
+		}
+		return nil
+	}); err != nil {
 		n.opts.Log("acceptFailed", label, err.Error())
 		return
 	}
@@ -411,10 +461,26 @@ func (n *Node) answerRequest(code, name string) {
 	n.opts.Log("paired", label)
 }
 
+// PairTarget is the device to pair with, and what a pairing link says about it.
+type PairTarget struct {
+	Code string
+	// Fingerprint and Token come from the link's #k=…&t=…, "" for a typed code.
+	Fingerprint string
+	Token       string
+}
+
 // Sync asks the device with that code to pair with this node and waits for
 // the answer. It returns the other device's name.
 func (n *Node) Sync(ctx context.Context, code string) (string, error) {
-	code = strings.ToLower(strings.TrimSpace(code))
+	return n.SyncTarget(ctx, PairTarget{Code: code})
+}
+
+// SyncTarget is Sync with what a pairing link adds: the request carries a
+// proof that this node got the link, and the accepting device must present
+// the key whose fingerprint the link names, else the pairing is undone
+// (KEY_MISMATCH). Without them, the key it presents is pinned unverified.
+func (n *Node) SyncTarget(ctx context.Context, target PairTarget) (string, error) {
+	code := strings.ToLower(strings.TrimSpace(target.Code))
 	id := n.reload()
 	switch {
 	case code == id.ID():
@@ -432,7 +498,7 @@ func (n *Node) Sync(ctx context.Context, code string) (string, error) {
 		return "", err
 	}
 
-	p := &pendingSync{code: code, result: make(chan syncResult, 4)}
+	p := &pendingSync{code: code, fingerprint: strings.ToLower(target.Fingerprint), result: make(chan syncResult, 4)}
 	n.mu.Lock()
 	n.pending = p
 	n.mu.Unlock()
@@ -442,7 +508,15 @@ func (n *Node) Sync(ctx context.Context, code string) (string, error) {
 		n.mu.Unlock()
 	}()
 
-	if err := n.client.Send(ctx, map[string]string{"type": "pair-request", "to": code}); err != nil {
+	req := map[string]string{"type": "pair-request", "to": code}
+	if target.Token != "" {
+		proof, err := e2e.PairProof(target.Token, id.ID(), code, id.PublicKey())
+		if err != nil {
+			return "", errf(CodeNotFound, code)
+		}
+		req["proof"] = proof
+	}
+	if err := n.client.Send(ctx, req); err != nil {
 		return "", errf(CodeOffline, err.Error())
 	}
 	n.opts.Log("requestSent", code)
@@ -494,8 +568,66 @@ func (n *Node) Status() Status {
 	defer n.mu.Unlock()
 	st := Status{Online: n.online, ID: id.ID(), Name: id.Name, Kind: id.KindOrDefault(), Server: id.Server, Inbox: n.opts.InboxDir, PID: os.Getpid(), Since: n.since, Version: n.opts.Version}
 	for _, p := range id.Pairs {
-		st.Peers = append(st.Peers, Peer{ID: p.ID, Name: p.Name, Kind: p.Kind, Online: n.presence[p.ID]})
+		st.Peers = append(st.Peers, Peer{ID: p.ID, Name: p.Name, Kind: p.Kind, Online: n.presence[p.ID], E2E: p.KeyState()})
 	}
 	sort.SliceStable(st.Peers, func(i, j int) bool { return st.Peers[i].Online && !st.Peers[j].Online })
 	return st
+}
+
+// validKey returns key if it is a well-formed public key, else "": a device
+// that sends garbage is treated as having no key.
+func validKey(key string) string {
+	if e2e.ValidKey(key) {
+		return key
+	}
+	return ""
+}
+
+var errNoChange = errors.New("no change")
+
+// observeKey applies the pinned-keys rules to the key a paired device
+// presented (docs/protocol.md §6).
+func (n *Node) observeKey(code, key string) {
+	if !n.identity().HasPair(code) {
+		return
+	}
+	var res identity.Pin
+	err := n.update(func(id *identity.Identity) error {
+		if res = id.ObserveKey(code, key); res == identity.PinUnchanged {
+			return errNoChange
+		}
+		return nil
+	})
+	if err == nil && res == identity.PinChanged {
+		n.opts.Log("keyChanged", n.peerName(code))
+	}
+}
+
+// keyState is the state of the key of a paired device ("" if not paired).
+func (n *Node) keyState(code string) string {
+	if p := n.reload().GetPair(code); p != nil {
+		return p.KeyState()
+	}
+	return ""
+}
+
+// secure makes the connection to peerID sign its offers and answers with this
+// node's key and check the peer's against the key pinned for it (§6): a
+// peer without a pinned key is not checked, one in the key-changed state
+// always fails.
+func (n *Node) secure(conn *peer.Conn, peerID string) {
+	own := n.ID()
+	conn.Sign = func(typ, sdp string) (string, error) {
+		return e2e.SignSDP(n.key, typ, conn.TID, own, peerID, sdp)
+	}
+	conn.Verify = func(typ, sdp, sig string) error {
+		p := n.reload().GetPair(peerID)
+		switch {
+		case p == nil || (p.Key == "" && !p.Changed):
+			return nil
+		case p.Changed || !e2e.VerifySDP(p.Key, typ, conn.TID, peerID, own, sdp, sig):
+			return peer.ErrSignature
+		}
+		return nil
+	}
 }

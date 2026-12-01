@@ -203,9 +203,16 @@ func TestNormalizeServer(t *testing.T) {
 }
 
 func TestPairLink(t *testing.T) {
-	got := PairLink("wss://fs.example.com/ws", "a8ae6e6e-e929-abea-3afc-fc5258c8ccd6", "srv 01")
+	got := PairLink("wss://fs.example.com/ws", "a8ae6e6e-e929-abea-3afc-fc5258c8ccd6", "srv 01", "", "")
 	want := "https://fs.example.com/?pair=a8ae6e6e-e929-abea-3afc-fc5258c8ccd6&pname=srv+01"
 	if got != want {
 		t.Fatalf("PairLink = %q, want %q", got, want)
+	}
+	// v2: the fingerprint and the pairing token go after the #
+	fp, tok := "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100"
+	got = PairLink("ws://192.168.1.10:7341/ws", "a8ae6e6e-e929-abea-3afc-fc5258c8ccd6", "srv 01", fp, tok)
+	want = "http://192.168.1.10:7341/?pair=a8ae6e6e-e929-abea-3afc-fc5258c8ccd6&pname=srv+01#k=" + fp + "&t=" + tok
+	if got != want {
+		t.Fatalf("PairLink with key = %q, want %q", got, want)
 	}
 }

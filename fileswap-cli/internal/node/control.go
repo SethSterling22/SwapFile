@@ -26,6 +26,9 @@ type Request struct {
 	Arg   string   `json:"arg,omitempty"`
 	Paths []string `json:"paths,omitempty"` // send: absolute paths of files and folders
 	Item  string   `json:"item,omitempty"`  // clipget: clipboard item id
+	// sync with a pairing link: the key fingerprint and token it carries
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Token       string `json:"token,omitempty"`
 }
 
 // Progress is a "send" progress line.
@@ -152,7 +155,7 @@ func (n *Node) serveConn(ctx context.Context, conn net.Conn, stop func()) {
 		resp.Status = &st
 	case "sync":
 		sctx, cancel := context.WithTimeout(ctx, SyncTimeout)
-		name, err := n.Sync(sctx, req.Arg)
+		name, err := n.SyncTarget(sctx, PairTarget{Code: req.Arg, Fingerprint: req.Fingerprint, Token: req.Token})
 		cancel()
 		resp.Name, resp.ID = name, req.Arg
 		setErr(&resp, err)

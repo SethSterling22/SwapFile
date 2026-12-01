@@ -34,6 +34,7 @@ const (
 	abortCancelled    = "CANCELLED"
 	abortBusy         = "BUSY"
 	abortNotReceiving = "NOT_RECEIVING"
+	abortE2EFailed    = "E2E_FAILED" // a missing or wrong signature, or a key that changed (§6)
 	abortError        = "ERROR"
 )
 
@@ -86,12 +87,22 @@ func (n *Node) onSignal(m signaling.Msg) {
 		if x != nil {
 			x.stop(CodePeerAborted + ":" + s.Reason)
 		}
+	case s.Type == "offer" && x == nil && n.keyState(from) == identity.KeyChanged:
+		// Nothing is exchanged with a device whose key changed until the user accepts it
+		_ = n.signalSender(from)(peer.Signal{Type: "abort", TID: s.TID, Reason: abortE2EFailed})
+		n.opts.Log("e2eRefused", n.peerName(from))
 	case s.Type == "offer" && x == nil && s.Kind == "clip":
 		n.acceptClip(from, s)
 	case s.Type == "offer" && x == nil:
 		n.acceptOffer(from, s)
 	case x != nil:
 		if err := x.conn.Handle(s); err != nil {
+			if errors.Is(err, peer.ErrSignature) {
+				n.opts.Log("e2eFailed", n.peerName(from))
+				x.stop(CodeE2EFailed) // before Abort: closing the connection would report CONNECTION_LOST
+				x.conn.Abort(abortE2EFailed)
+				return
+			}
 			x.stop(CodeConnectionLost)
 		}
 	}
@@ -142,6 +153,7 @@ func (n *Node) acceptOffer(from string, s peer.Signal) {
 		reject(abortError)
 		return
 	}
+	n.secure(conn, from)
 	x := &xfer{conn: conn, peerID: from, incoming: true, aborted: make(chan string, 1)}
 	n.track(s.TID, x)
 
@@ -173,6 +185,11 @@ func (n *Node) acceptOffer(from string, s peer.Signal) {
 
 	if err := conn.Handle(s); err != nil {
 		n.untrack(s.TID)
+		if errors.Is(err, peer.ErrSignature) {
+			n.opts.Log("e2eFailed", n.peerName(from))
+			conn.Abort(abortE2EFailed)
+			return
+		}
 		conn.Abort(abortError)
 		return
 	}
@@ -266,6 +283,9 @@ func (n *Node) send(ctx context.Context, ref string, paths []string, progress tr
 		return nil, errf(CodeNotFound, ref)
 	}
 	pair := *p
+	if pair.KeyState() == identity.KeyChanged {
+		return nil, errf(CodeKeyChanged, pair.Name)
+	}
 
 	if len(paths) == 0 {
 		return nil, errf(CodeNotFile, "")
@@ -312,6 +332,7 @@ func (n *Node) send(ctx context.Context, ref string, paths []string, progress tr
 	if err != nil {
 		return nil, err
 	}
+	n.secure(conn, pair.ID)
 	x := &xfer{conn: conn, peerID: pair.ID, aborted: make(chan string, 1)}
 	n.track(tid, x)
 	defer n.untrack(tid)

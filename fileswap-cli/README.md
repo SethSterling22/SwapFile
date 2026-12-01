@@ -63,13 +63,14 @@ fileswap start
 
 `start` prints the node's status — name, the **device code** in a box, server, swap folder, log file and a table of paired devices — and returns. Check it later with `fileswap status`, take it offline with `fileswap stop`.
 
-**Pair from the node** (works while it runs in the background): with FileSwap open in the browser, copy the browser's code and run
+**Pair from the node** (works while it runs in the background): with FileSwap open in the browser, copy the browser's code — or better, its pairing link — and run
 
 ```bash
-fileswap sync 1f2e3d4c-....     # also: -sync — accept the request in the browser
+fileswap sync 1f2e3d4c-....                          # also: -sync — accept the request in the browser
+fileswap sync 'https://…/?pair=1f2e3d4c-…#k=…&t=…'   # with the link (quoted: & and #): pairs already verified
 ```
 
-**Pair from the browser:** type (or paste) the node's code in the web app under **"Código del otro dispositivo"**, or open the link from `fileswap id`. In the background only allowed codes are accepted, so either `fileswap allow <browser-code>` first, or run in the foreground once and answer the question:
+**Pair from the browser:** type (or paste) the node's code in the web app under **"Código del otro dispositivo"**, or open the link from `fileswap id` (better: the link carries the node's key fingerprint, see [End-to-end checks](#end-to-end-checks)). In the background only allowed codes are accepted, so either `fileswap allow <browser-code>` first, or run in the foreground once and answer the question:
 
 ```bash
 fileswap start -f               # same as `fileswap listen`: events on screen, asks "Pair with pc (…)? [y/N]"
@@ -94,6 +95,8 @@ A folder arrives as `Fotos.zip`; several paths as `fileswap-<date>-<time>.zip`. 
 **Watch what happens** in the background: `tail -f ~/.local/state/fileswap/listen.log`.
 
 **Pair a phone by QR:** `fileswap id --qr` draws the pairing link as a QR code in the terminal; scan it with the phone (the node must be online).
+
+**Check who you are talking to:** `fileswap peers` shows next to each device whether its key is verified, and `fileswap verify <node>` compares the 12-digit safety code with the other device (see [End-to-end checks](#end-to-end-checks)).
 
 **Clipboard:** a place to leave texts (links, commands, notes) and files for your other devices — they see it while this node is online and take what they need. Items never replace each other and each one lasts 24 h (500 MB at most).
 
@@ -129,11 +132,12 @@ Run `fileswap --help` for the list, or `fileswap help <command>` / `fileswap <co
 | Command | Alias | What it does |
 |---|---|---|
 | `init --name <name> [--server <url>] [--dir <path>] [--kind <kind>] [--force]` | | Create this node's identity. Re-running keeps the code and updates name/server/swap folder/kind; `--force` makes a new code. `--kind` is how other devices see it: `server` 🌐 (default), `desktop` 🖥️, `laptop` 💻, `phone` 📱, `tablet` 📲 |
-| `id [--qr]` | | Show name, device code, server, swap folder and the browser pairing link; `--qr` also draws it as a QR code |
-| `sync <code>` | `-sync` | Ask a device to pair with this node and wait (up to 2 min) for it to accept |
-| `peers` | | List paired devices and which are online |
+| `id [--qr]` | | Show name, device code, server, swap folder, the key fingerprint and the pairing link (`…#k=<fingerprint>&t=<token>`); `--qr` also draws it as a QR code |
+| `sync <code\|link>` | `-sync` | Ask a device to pair with this node and wait (up to 2 min) for it to accept. With a pairing link the pairing is verified from the start; with a typed code its key is pinned unverified |
+| `peers` | | List paired devices, which are online and the state of their end-to-end key: `verified`, `unverified`, `not E2E` or `key changed` |
+| `verify <node>` | | Show the safety code shared with a paired device and, if it matches what the other screen shows, mark the pairing verified. For a `key changed` device it shows the new key's code; confirming accepts it |
 | `unpair <node>` | | Remove a paired device on both sides (only here if the server is unreachable) |
-| `allow <code>` | | Accept pairing from this code without asking (also in the background) |
+| `allow <code\|link>` | | Accept pairing from this code (or the code in a pairing link) without asking (also in the background) |
 | `start [-f] [--dir <path>]` | | Go online **in the background** to receive files (into the swap folder) and pairing requests, and return. `-f` stays in the foreground with the events on screen |
 | `listen [--dir <path>]` | | Same as `start -f` |
 | `status` | | Name, online state, device code, server, swap folder, uptime and the paired-devices table. Exit code 3 when it is not running |
@@ -147,7 +151,7 @@ Run `fileswap --help` for the list, or `fileswap help <command>` / `fileswap <co
 | `version` | `-v`, `--version` | Print the version |
 | `help [command]` | `-h`, `--help` | Show help |
 
-`<node>` is a device code, a unique prefix of it, or the device's name. `<code>` is a full device code.
+`<node>` is a device code, a unique prefix of it, or the device's name. `<code>` is a full device code; `<link>` a pairing link, as `fileswap id` or the web app shows it.
 
 `--server` accepts `host:port`, `http(s)://host[:port]` or `ws(s)://host[:port]/ws`; it is stored as the WebSocket URL. Use `https://` / `wss://` when the server is behind TLS.
 
@@ -164,9 +168,21 @@ Pairing requests reaching the node:
 | In the allow list, or already paired | Accepted | Accepted |
 | Anyone else | Asked on the terminal (2 min, default no) | Rejected — `fileswap allow <code>` and retry |
 
+### End-to-end checks
+
+Protocol v2 ([docs/protocol.md §6](../docs/protocol.md#6-end-to-end-encryption-v2)): WebRTC already encrypts every transfer (DTLS), but the DTLS certificate fingerprints travel through the signaling server inside the SDP, so a server that rewrote them could sit in the middle. Each node therefore has an **ECDSA P-256 signing key** (`sign_key` in `identity.json`, made on `init` and added to older identities the first time they are loaded) and **signs its offers and answers**; its paired devices check the signature against the key they pinned when pairing, before connecting. The server cannot forge it. `init --force` makes new keys along with the new code.
+
+- **Pairing link** — `fileswap id` shows `…/?pair=<code>&pname=<name>#k=<fingerprint>&t=<token>` (also as `--qr`). What follows `#` never reaches the server. A device that opens it checks that the key of the node that answers has that fingerprint (otherwise the pairing is undone and reported), and its request carries a proof made with the token, so this node knows the key it received is the one of whoever had the link. Both ends are then *verified*. Treat the link like a password for pairing: whoever has it can pair as a verified device.
+- **Typed code** — nothing to check against, so each side pins the first key it sees (*unverified*). Compare the safety codes with `fileswap verify <node>` (the web app shows the same 12 digits) to be sure.
+- **`peers`** shows `✓ verified`, `unverified`, `not E2E` (the device has no key: an older version, or a browser on plain HTTP; it works as before but unauthenticated) or `! key changed`.
+- **Key changed** — a paired device that later shows another key (it was reset or reinstalled, or someone is in the middle), or none, is blocked: `tfr`, the clipboard and incoming connections from it fail until you check the code of its new key with `fileswap verify <node>` and accept it, or `unpair` it. A key is never silently replaced.
+- A failed check (missing or wrong signature) aborts the transfer with `E2E_FAILED` on both sides.
+
+What this does not cover: the web app's own code (a browser runs whatever `index.html` the server serves) and metadata (the server still sees who is paired and when transfers start).
+
 ### Transfers
 
-- One WebRTC connection per transfer, straight between the two devices (DTLS-encrypted in transit). STUN (`stun.l.google.com`) helps cross NATs; there is no TURN relay yet.
+- One WebRTC connection per transfer, straight between the two devices (DTLS-encrypted in transit, and authenticated with the signed SDP above). STUN (`stun.l.google.com`) helps cross NATs; there is no TURN relay yet.
 - Received files are written to a hidden `.fileswap-*.part` file and renamed only after the size and SHA-256 match, so a cut transfer never leaves a truncated file. Names are reduced to a plain file name and never overwrite: `report.pdf`, `report (1).pdf`, `backup (1).tar.gz`.
 - The receiver checks free disk space as soon as the file is announced and refuses with `NO_SPACE`.
 - Failures end quickly and on both sides: cancel (Ctrl+C / the web app's Cancel), connection lost (10 s), no progress (30 s, or 5 s once the other device is reported offline), no confirmation (60 s). Up to 4 incoming transfers at once.
@@ -176,14 +192,14 @@ Pairing requests reaching the node:
 
 | Path | Content |
 |---|---|
-| `$FILESWAP_CONFIG`, else `$XDG_CONFIG_HOME/fileswap`, else `~/.config/fileswap` | `identity.json` — device secret (mode `0600`), name, server, paired devices, allow list |
+| `$FILESWAP_CONFIG`, else `$XDG_CONFIG_HOME/fileswap`, else `~/.config/fileswap` | `identity.json` — device secret, signing key and pairing token (mode `0600`), name, server, paired devices with their pinned keys, allow list |
 | `~/FileSwap` (or `init --dir` / `start --dir`), mode `0700` | Received files |
 | `~/FileSwap/Clipboard` (+ `.clipboard.json`) | This node's clipboard: attachments and the texts/times of the items |
 | `~/.local/state/fileswap/clipcache/<code>.json` | The last clipboard seen of each device, for offline viewing |
 | `$XDG_STATE_HOME/fileswap/listen.log`, else `~/.local/state/fileswap/listen.log` | Log of the node running in the background |
 | `$XDG_RUNTIME_DIR/fileswap/<code>.sock`, else `/tmp/fileswap-<uid>/` | Control socket of the running node |
 
-Override per command with `fileswap --config <dir> <command>`. The secret is what makes the code yours: copying `identity.json` to another machine clones the device.
+Override per command with `fileswap --config <dir> <command>`. The secret is what makes the code yours: copying `identity.json` to another machine clones the device (the signing key goes with it).
 
 ---
 
@@ -197,8 +213,8 @@ make build            # ./dist/fileswap for this machine
 make test             # go vet + go test
 make dist             # dist/fileswap-linux-amd64 and -arm64
 make package          # + .deb and Arch packages in dist/ (needs network for nfpm)
-packaging/e2e.sh      # end to end: server image + a Debian and an Arch node pair, send a file,
-                      # a folder (ZIP) and use the clipboard (FILESWAP_BIN=dist/fileswap after make build)
+packaging/e2e.sh      # end to end: server image + a Debian and an Arch node pair with the v2 link (verified),
+                      # send a file, a folder (ZIP) and use the clipboard (FILESWAP_BIN=dist/fileswap after make build)
 
 make docker-build     # the same, without installing Go
 make docker-test
@@ -225,10 +241,11 @@ fileswap-cli/
 ├── cmd/fileswap/       entry point (version set at build time)
 ├── internal/
 │   ├── cli/            argument parsing, help (ES/EN), commands
-│   ├── identity/       secret → device code, identity.json (locked updates), paired devices
+│   ├── e2e/            protocol v2 crypto: signing key, fingerprint, SDP signatures, pairing proof, safety code, pairing links
+│   ├── identity/       secret → device code, signing key + token, identity.json (locked updates), paired devices and their pinned keys
 │   ├── signaling/      WebSocket client: register, keep-alive, reconnect
-│   ├── node/           a running device: pairing, presence, unpair, transfers, control socket
-│   ├── peer/           pion WebRTC connection per transfer: offer/answer, ICE, abort
+│   ├── node/           a running device: pairing, key pinning, presence, unpair, transfers, control socket
+│   ├── peer/           pion WebRTC connection per transfer: signed offer/answer, ICE, abort
 │   └── transfer/       DataChannel framing: streaming sender/receiver, ack, SHA-256, safe names
 ├── packaging/          nfpm config for .deb and Arch packages
 └── Makefile
@@ -246,17 +263,19 @@ fileswap-cli/
 - [x] `start` / `status` / `stop` with readable output (boxed device code, peers table)
 - [x] **F3** — Run as a service: systemd user unit in the packages, `fileswap service install|remove`
 - [x] `id --qr` (QR code in the terminal)
-- [ ] **F4** — End-to-end tests in Arch and Debian containers (two nodes pair, transfer, compare hashes)
+- [x] **F4** — End-to-end tests in Arch and Debian containers (two nodes pair, transfer, compare hashes): `packaging/e2e.sh`
 - [x] Several files and folders as one ZIP built while sending (CLI and web app)
 - [x] Clipboard per node (texts and files, 24 h, 500 MB), browsable by paired devices, offline preview
-- [ ] Later — E2E encryption shared with the web app, resume, TURN
+- [x] **E2E** — Protocol v2 end-to-end authentication shared with the web app: signed offers/answers, pinned keys, pairing link with fingerprint and token, safety codes (`verify`)
+- [ ] Later — resume, TURN
 
 ---
 
 ## Security notes
 
 - Received file names are reduced to a plain name (no directories, no leading dots, no control characters) and never overwrite existing files.
-- Transfers are encrypted in transit by WebRTC (DTLS), but there is **no end-to-end encryption yet**: do not use FileSwap for patient or medical data (PHI).
+- Transfers are encrypted in transit by WebRTC (DTLS) and, between devices that have a key, authenticated end to end (see [End-to-end checks](#end-to-end-checks)): a server that tampers with signaling cannot read or alter them. Pair with the link, or compare the safety codes, so the first key you pin is the right one; devices shown as `not E2E` get no such protection.
+- FileSwap is early software that has not been reviewed for clinical use: do not use it for patient or medical data (PHI).
 
 ## License
 

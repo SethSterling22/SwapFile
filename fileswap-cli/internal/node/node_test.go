@@ -61,6 +61,7 @@ type testNode struct {
 	dir    string
 	cancel context.CancelFunc
 	done   chan error
+	exited chan struct{} // closed when Run has returned
 }
 
 // startNode creates an identity in a temp dir and brings a node online.
@@ -81,6 +82,11 @@ func startNode(t *testing.T, server, name string, opts Options, setup func(*iden
 }
 
 func runNode(t *testing.T, dir string, opts Options) *testNode {
+	return runNodeWith(t, dir, opts, nil)
+}
+
+// runNodeWith is runNode, letting tweak change the node before it connects.
+func runNodeWith(t *testing.T, dir string, opts Options, tweak func(*Node)) *testNode {
 	t.Helper()
 	opts.Dir = dir
 	opts.Log = func(ev string, a ...any) { t.Logf("[%s] %s %v", filepath.Base(dir), ev, a) }
@@ -88,9 +94,12 @@ func runNode(t *testing.T, dir string, opts Options) *testNode {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if tweak != nil {
+		tweak(n)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	tn := &testNode{Node: n, dir: dir, cancel: cancel, done: make(chan error, 1)}
-	go func() { tn.done <- n.Run(ctx) }()
+	tn := &testNode{Node: n, dir: dir, cancel: cancel, done: make(chan error, 1), exited: make(chan struct{})}
+	go func() { tn.done <- n.Run(ctx); close(tn.exited) }()
 	t.Cleanup(tn.stop)
 	wctx, wcancel := context.WithTimeout(ctx, 5*time.Second)
 	defer wcancel()
@@ -100,7 +109,15 @@ func runNode(t *testing.T, dir string, opts Options) *testNode {
 	return tn
 }
 
-func (tn *testNode) stop() { tn.cancel() }
+// stop ends the node and waits for it, so it is not writing its identity
+// while the test's temp directory is removed.
+func (tn *testNode) stop() {
+	tn.cancel()
+	select {
+	case <-tn.exited:
+	case <-time.After(2 * time.Second):
+	}
+}
 
 func (tn *testNode) pairs(t *testing.T) []identity.Pair {
 	t.Helper()
