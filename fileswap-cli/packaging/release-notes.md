@@ -9,7 +9,8 @@ Debian/Ubuntu, Arch or any Linux, amd64/arm64. It installs the newest release wi
 First time on a machine:
 
 ```bash
-fileswap init --name <name> --server <host>:7341
+fileswap init                   # named after the host, on the public server www.fileswap.zip
+                                # (--name <name>, --server <host>:7341 for your own)
 fileswap service install        # online at every login (or: fileswap start)
 ```
 
