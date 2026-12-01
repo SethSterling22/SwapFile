@@ -400,6 +400,23 @@
       background: linear-gradient(#cfcfcf, #8f8f8f);
     }
     .received-card .file-icon { font-size: 1.6rem; flex-shrink: 0; }
+    .file-thumb {
+      width: 48px; height: 48px; flex-shrink: 0; padding: 0; cursor: zoom-in;
+      border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden;
+      background: var(--paper-2);
+    }
+    .file-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .received-card .file-name.clickable { cursor: zoom-in; }
+    #preview-modal .modal { max-width: min(92vw, 900px); }
+    .preview-frame {
+      display: flex; align-items: center; justify-content: center;
+      background: var(--paper-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      min-height: 120px;
+    }
+    .preview-frame img { max-width: 100%; max-height: 65dvh; object-fit: contain; display: block; }
+    .preview-caption { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .preview-caption .file-name { font-weight: 700; font-size: .9rem; min-width: 0; overflow-wrap: anywhere; }
+    .preview-caption .file-meta { font-family: var(--font-mono); font-size: .74rem; color: var(--muted); white-space: nowrap; }
     .received-card .file-info { flex: 1; min-width: 0; }
     .received-card .file-name { font-weight: 700; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .received-card .file-meta { font-family: var(--font-mono); font-size: .74rem; color: var(--muted); margin-top: 2px; }
@@ -1030,6 +1047,21 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="preview-modal">
+  <div class="modal" role="dialog" aria-labelledby="preview-name">
+    <div class="preview-frame"><img id="preview-img" alt="" /></div>
+    <div class="preview-caption">
+      <div class="file-name" id="preview-name">—</div>
+      <div class="file-meta" id="preview-meta"></div>
+    </div>
+    <div class="modal-sub" style="font-size:.78rem" data-i18n="preview.note">Solo se ve en esta pestaña: todavía no está en tu dispositivo hasta que la descargues.</div>
+    <div class="modal-actions">
+      <a class="btn btn-primary" id="preview-download" href="#" data-i18n="file.download">⬇ Descargar</a>
+      <button class="btn btn-ghost" id="preview-close-btn" data-i18n="common.close">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="e2e-modal">
   <div class="modal" role="dialog" aria-labelledby="e2e-title">
     <div class="modal-title" id="e2e-title">🔒</div>
@@ -1182,6 +1214,8 @@ const I18N = {
     'peer.tapToSend':     'Toca para enviar',
     'peer.unlink':        'Desvincular',
     'file.download':      '⬇ Descargar',
+    'preview.open':       'Ver la imagen',
+    'preview.note':       'Solo se ve en esta pestaña: todavía no está en tu dispositivo hasta que la descargues.',
 
     'link.title':         'Vincular dispositivo',
     'link.sub':           'Comparte tu código con el otro dispositivo, o escribe aquí el suyo.',
@@ -1401,6 +1435,8 @@ const I18N = {
     'peer.tapToSend':     'Tap to send',
     'peer.unlink':        'Unlink',
     'file.download':      '⬇ Download',
+    'preview.open':       'View the image',
+    'preview.note':       'It is only shown in this tab: it is not on your device until you download it.',
 
     'link.title':         'Link a device',
     'link.sub':           'Share your code with the other device, or type theirs here.',
@@ -2679,7 +2715,7 @@ function setupReceiveChannel(dc, fromId, tid) {
 
     closeModal('transfer-modal');
     if (!error) {
-      addReceivedFile({ name: meta.name, size: received, blob, url: URL.createObjectURL(blob) });
+      addReceivedFile({ name: meta.name, size: received, type: meta.type, blob, url: URL.createObjectURL(blob) });
       toast(t(meta.clip ? 'toast.clipReceived' : 'toast.received', { name: fromName }));
     } else {
       sink.abort();
@@ -3186,9 +3222,20 @@ function confirmUnlink() {
   toast(t('toast.unlinked', { name }));
 }
 
-function addReceivedFile({ name, size, blob, url }) {
-  receivedFiles.unshift({ name, size, blob, url });
+function addReceivedFile({ name, size, type, blob, url }) {
+  receivedFiles.unshift({ name, size, blob, url, image: previewable(name, type, size) });
   renderReceived();
+}
+
+// Images the browser can show get a thumbnail and a viewer, so they can be
+// seen before downloading. Very large ones are skipped: decoding them takes a
+// lot of memory, more so on phones.
+const PREVIEW_MAX_BYTES = (IS_MOBILE ? 25 : 60) * 1024 * 1024;
+const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico', 'heic', 'heif', 'jxl']);
+
+function previewable(name, type, size) {
+  if (size > PREVIEW_MAX_BYTES) return false;
+  return /^image\//.test(type || '') || IMAGE_EXT.has(name.split('.').pop().toLowerCase());
 }
 
 function renderReceived() {
@@ -3196,7 +3243,8 @@ function renderReceived() {
   const list    = document.getElementById('received-list');
   section.style.display = receivedFiles.length ? '' : 'none';
   list.innerHTML = '';
-  for (const { name, size, url } of receivedFiles) {
+  for (const f of receivedFiles) {
+    const { name, size, url } = f;
     const card = document.createElement('div');
     card.className = 'received-card';
     card.innerHTML = `
@@ -3207,14 +3255,49 @@ function renderReceived() {
       </div>
       <a href="${url}" download="${escHtml(name)}">${t('file.download')}</a>
     `;
+    if (f.image) {
+      // A thumbnail button in place of the icon; formats this browser can't
+      // decode (HEIC outside Safari…) fall back to the icon
+      const thumb = document.createElement('button');
+      thumb.className = 'file-thumb';
+      thumb.title = t('preview.open');
+      thumb.setAttribute('aria-label', `${t('preview.open')}: ${name}`);
+      const img = new Image();
+      img.alt = '';
+      img.decoding = 'async';
+      img.onerror = () => { f.image = false; thumb.replaceWith(Object.assign(document.createElement('div'), { className: 'file-icon', textContent: fileEmoji(name) })); };
+      img.src = url;
+      thumb.appendChild(img);
+      thumb.addEventListener('click', () => openPreview(f));
+      card.querySelector('.file-icon').replaceWith(thumb);
+      card.querySelector('.file-name').classList.add('clickable');
+      card.querySelector('.file-name').addEventListener('click', () => openPreview(f));
+    }
     list.appendChild(card);
   }
+}
+
+function openPreview(f) {
+  if (!f.image) return;
+  document.getElementById('preview-img').src = f.url;
+  document.getElementById('preview-img').alt = f.name;
+  document.getElementById('preview-name').textContent = f.name;
+  document.getElementById('preview-meta').textContent = fmtBytes(f.size);
+  const dl = document.getElementById('preview-download');
+  dl.href = f.url;
+  dl.download = f.name;
+  openModal('preview-modal');
+}
+
+function closePreview() {
+  closeModal('preview-modal');
+  document.getElementById('preview-img').removeAttribute('src');
 }
 
 function fileEmoji(name) {
   if (!name) return '📄';
   const ext = name.split('.').pop().toLowerCase();
-  const map = { pdf:'📕', jpg:'🖼', jpeg:'🖼', png:'🖼', gif:'🖼', mp4:'🎬', mov:'🎬',
+  const map = { pdf:'📕', jpg:'🖼', jpeg:'🖼', png:'🖼', gif:'🖼', webp:'🖼', avif:'🖼', heic:'🖼', heif:'🖼', svg:'🖼', mp4:'🎬', mov:'🎬',
     mp3:'🎵', zip:'🗜', rar:'🗜', doc:'📝', docx:'📝', xls:'📊', xlsx:'📊',
     ppt:'📊', pptx:'📊', txt:'📝', csv:'📊', json:'🧾', js:'🧾', html:'🌐' };
   return map[ext] || '📄';
@@ -3573,7 +3656,7 @@ const GUIDE = {
     <ol class="guide-steps">
       <li><strong>Tu dispositivo.</strong> Arriba ves su nombre y su <em>UUID</em>. El nombre es solo una etiqueta; el UUID es lo que lo identifica (cópialo con ⧉).</li>
       <li><strong>Vincula tus dispositivos, una sola vez.</strong> Pulsa «Vincular nuevo dispositivo»: donde se desplegará el QR y un UUID, siendo los dos identificadores de tu dispositivo. En el otro dispositivo, escanea el QR o escribe el UUID, y acepta la solicitud en este para confirmar la vinculación, la cual permanecerá hasta que pulses 🗑.</li>
-      <li><strong>Envía.</strong> Toca un dispositivo <em>en línea</em> (verde) y elige archivos o una carpeta; varios archivos viajan juntos en un ZIP creado aquí. El otro los ve en «Archivos recibidos». Los dos deben tener FileSwap abierto.</li>
+      <li><strong>Envía.</strong> Toca un dispositivo <em>en línea</em> (verde) y elige archivos o una carpeta; varios archivos viajan juntos en un ZIP creado aquí. El otro los ve en «Archivos recibidos», y las fotos se pueden ver antes de descargarlas tocando su miniatura. Los dos deben tener FileSwap abierto.</li>
       <li><strong>Clipboard.</strong> En «Mi clipboard» deja textos (enlaces, comandos, notas) o archivos durante 24 h. Con 📋 en un dispositivo vinculado ves su clipboard y copias o descargas lo que tenga.</li>
       <li><strong>En un equipo que no es tuyo,</strong> al terminar usa «🧹 Desincronizar y reiniciar sesión», al final de la página.</li>
       <li><strong>En un servidor Linux,</strong> instala el programa de línea de comandos:<br><code>${CLI_INSTALL}</code><br>luego <code>fileswap init</code> y <code>fileswap start</code> (se conecta a www.fileswap.zip; <code>--server</code> para otro), y sigue la <a href="${CLI_GUIDE_URL}" target="_blank" rel="noopener">guía de instalación</a> para vincularlo.</li>
@@ -3591,7 +3674,7 @@ const GUIDE = {
     <ol class="guide-steps">
       <li><strong>Your device.</strong> At the top you see its name and its <em>UUID</em>. The name is just a label; the UUID is what identifies it (copy it with ⧉).</li>
       <li><strong>Pair your devices, once.</strong> Tap “Link a new device”: where a QR code and a UUID will be displayed—both serving as identifiers for your current device. On the other device, scan the QR code or enter the UUID, then accept the request to confirm the pairing, which will remain in place until you press 🗑.</li>
-      <li><strong>Send.</strong> Tap an <em>online</em> (green) device and choose files or a folder; several files travel together in a ZIP made here. The other device gets them under “Received files”. Both need FileSwap open.</li>
+      <li><strong>Send.</strong> Tap an <em>online</em> (green) device and choose files or a folder; several files travel together in a ZIP made here. The other device gets them under “Received files”, where photos can be viewed before downloading by tapping their thumbnail. Both need FileSwap open.</li>
       <li><strong>Clipboard.</strong> In “My clipboard”, leave texts (links, commands, notes) or files for 24 h. With 📋 on a paired device you see its clipboard and copy or download what it has.</li>
       <li><strong>On a computer that isn’t yours,</strong> when you are done use “🧹 Desynchronize and restart session” at the bottom of the page.</li>
       <li><strong>On a Linux server,</strong> install the command-line program:<br><code>${CLI_INSTALL}</code><br>then <code>fileswap init</code> and <code>fileswap start</code> (it connects to www.fileswap.zip; <code>--server</code> for another one), and follow the <a href="${CLI_GUIDE_URL}" target="_blank" rel="noopener">install guide</a> to link it.</li>
@@ -3756,6 +3839,7 @@ document.getElementById('unlink-cancel-btn').addEventListener('click', () => clo
 document.getElementById('e2e-verify-btn').addEventListener('click', () => e2eConfirm(false));
 document.getElementById('e2e-accept-btn').addEventListener('click', () => e2eConfirm(true));
 document.getElementById('e2e-close-btn').addEventListener('click', () => closeModal('e2e-modal'));
+document.getElementById('preview-close-btn').addEventListener('click', closePreview);
 
 document.getElementById('add-device-btn').addEventListener('click', showQRModal);
 

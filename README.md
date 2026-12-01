@@ -309,7 +309,7 @@ Every page is served with a Content-Security-Policy (inline scripts allowed only
 - [x] **v1.1** — Clipboard per device: texts and files (24 h, 500 MB) that paired devices can see, copy and download; last seen list shown greyed out while offline
 - [x] **v1.1** — Bidirectional transfer (one WebRTC connection per transfer, receipt ack + SHA-256)
 - [x] **v1.2** — CLI node for Linux servers ([fileswap-cli](fileswap-cli/README.md))
-- [ ] **v1.2** — Image preview before download on receiver side
+- [x] **v1.2** — Image preview before download on receiver side: received images get a thumbnail and a viewer (up to 60 MB, 25 MB on phones)
 - [x] **v1.1** — Large files in the browser: written to disk (Origin Private File System) while receiving instead of kept in memory; browsers without it refuse files over 1.5 GB (512 MB on phones) up front
 - [x] **v1.1** — Hardened public server (Origin check, per-IP limit, CSP and security headers, self-hosted QR library) and a "new version, reload" notice
 - [ ] **v2.0** — One-to-many (broadcast to multiple paired devices simultaneously)
