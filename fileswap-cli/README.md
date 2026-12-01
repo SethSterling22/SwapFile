@@ -133,7 +133,7 @@ Run `fileswap --help` for the list, or `fileswap help <command>` / `fileswap <co
 
 | Command | Alias | What it does |
 |---|---|---|
-| `init --name <name> [--server <url>] [--dir <path>] [--kind <kind>] [--force]` | | Create this node's identity. Re-running keeps the code and updates name/server/swap folder/kind; `--force` makes a new code. `--kind` is how other devices see it: `server` 🌐 (default), `desktop` 🖥️, `laptop` 💻, `phone` 📱, `tablet` 📲 |
+| `init [--name <name>] [--server <url>] [--dir <path>] [--kind <kind>] [--force]` | | Create this node's identity (default name: the host name; default server: `wss://www.fileswap.zip/ws`). Re-running keeps the code and updates name/server/swap folder/kind; `--force` makes a new code. `--kind` is how other devices see it: `server` 🌐 (default), `desktop` 🖥️, `laptop` 💻, `phone` 📱, `tablet` 📲 |
 | `id [--qr]` | | Show name, device code, server, swap folder, the key fingerprint and the pairing link (`…#k=<fingerprint>&t=<token>`); `--qr` also draws it as a QR code |
 | `sync <code\|link>` | `-sync` | Ask a device to pair with this node and wait (up to 2 min) for it to accept. With a pairing link the pairing is verified from the start; with a typed code its key is pinned unverified |
 | `peers` | | List paired devices, which are online and the state of their end-to-end key: `verified`, `unverified`, `not E2E` or `key changed` |
