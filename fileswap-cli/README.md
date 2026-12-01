@@ -54,7 +54,9 @@ cd /tmp && wget https://github.com/SethSterling22/SwapFile/releases/latest/downl
 ## Quick start
 
 ```bash
-# 1. Create this node's identity, pointing at your FileSwap server
+# 1. Create this node's identity (named after the host, on the public server www.fileswap.zip)
+fileswap init
+#    or with a name and your own FileSwap server:
 fileswap init --name srv-01 --server 192.168.1.10:7341
 
 # 2. Go online in the background (the terminal stays free)
@@ -153,7 +155,7 @@ Run `fileswap --help` for the list, or `fileswap help <command>` / `fileswap <co
 
 `<node>` is a device code, a unique prefix of it, or the device's name. `<code>` is a full device code; `<link>` a pairing link, as `fileswap id` or the web app shows it.
 
-`--server` accepts `host:port`, `http(s)://host[:port]` or `ws(s)://host[:port]/ws`; it is stored as the WebSocket URL. Use `https://` / `wss://` when the server is behind TLS.
+`--server` accepts `host:port`, `http(s)://host[:port]` or `ws(s)://host[:port]/ws`; it is stored as the WebSocket URL. Use `https://` / `wss://` when the server is behind TLS. Without it, a new node uses the public server, `wss://www.fileswap.zip/ws`; running `init` again keeps whatever server is already set, so `fileswap init --server <url>` is how you move a node to another one (its paired devices must use the same server). Without `--name`, the node is named after the machine's host name.
 
 Messages are in Spanish when the locale is `es_*` (`LANG`, `LC_MESSAGES` or `LC_ALL`), otherwise English — like the web app follows the browser.
 

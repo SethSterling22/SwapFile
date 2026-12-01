@@ -52,6 +52,9 @@ func runInit(e *env, args []string) error {
 			*name = id.Name
 		}
 		if *name == "" {
+			*name = hostName()
+		}
+		if *name == "" {
 			return &errUsage{cmd: "init", msg: t("err.nameRequired")}
 		}
 		if srv == "" {
@@ -95,8 +98,25 @@ func runInit(e *env, args []string) error {
 	fmt.Fprintln(e.out)
 	printID(e, id, false)
 	fmt.Fprintln(e.out)
+	if id.Server == DefaultServer {
+		fmt.Fprintln(e.out, t("init.publicServer"))
+	}
 	fmt.Fprintln(e.out, t("init.phi"))
 	return nil
+}
+
+// hostName is the default device name: the machine's host name, without the
+// domain, cut to what the server keeps (60 characters).
+func hostName() string {
+	h, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
+	if r := []rune(h); len(r) > 60 {
+		h = string(r[:60])
+	}
+	return h
 }
 
 func runID(e *env, args []string) error {
