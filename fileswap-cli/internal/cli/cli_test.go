@@ -57,28 +57,37 @@ func TestInitIDAllow(t *testing.T) {
 	if code, _, errOut := run(t, dir, "id"); code != exitError || !strings.Contains(errOut, "fileswap init") {
 		t.Fatalf("id before init: code %d, stderr %q", code, errOut)
 	}
-	if code, _, _ := run(t, dir, "init"); code != exitUsage {
-		t.Fatalf("init without name: code %d, want %d", code, exitUsage)
-	}
-
-	code, out, errOut := run(t, dir, "init", "--name", "srv-01", "--server", "192.168.1.10:7341")
+	// With no flags: the host name and the public server
+	code, out, errOut := run(t, dir, "init")
 	if code != 0 {
-		t.Fatalf("init: code %d, stderr %q", code, errOut)
+		t.Fatalf("init without flags: code %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(out, "ws://192.168.1.10:7341/ws") || !strings.Contains(out, "http://192.168.1.10:7341/?pair=") {
-		t.Fatalf("init output: %q", out)
+	host := hostName()
+	if host == "" || !strings.Contains(out, host) || !strings.Contains(out, "wss://www.fileswap.zip/ws") ||
+		!strings.Contains(out, "https://www.fileswap.zip/?pair=") || !strings.Contains(out, "public server") {
+		t.Fatalf("init without flags (host %q): %q", host, out)
 	}
 	code1 := codeLine(t, out)
 
-	// Re-running init keeps the code and updates the name.
-	_, out, _ = run(t, dir, "init", "--name", "srv-02")
-	if codeLine(t, out) != code1 || !strings.Contains(out, "srv-02") {
-		t.Fatalf("re-init changed the code or kept the name: %q", out)
+	// Changing the server keeps the code
+	code, out, errOut = run(t, dir, "init", "--name", "srv-01", "--server", "192.168.1.10:7341")
+	if code != 0 {
+		t.Fatalf("init: code %d, stderr %q", code, errOut)
 	}
-	// --force makes a new code.
+	if !strings.Contains(out, "ws://192.168.1.10:7341/ws") || !strings.Contains(out, "http://192.168.1.10:7341/?pair=") ||
+		strings.Contains(out, "public server") || codeLine(t, out) != code1 {
+		t.Fatalf("init output: %q", out)
+	}
+
+	// Re-running init keeps the code and the server, and updates the name.
+	_, out, _ = run(t, dir, "init", "--name", "srv-02")
+	if codeLine(t, out) != code1 || !strings.Contains(out, "srv-02") || !strings.Contains(out, "ws://192.168.1.10:7341/ws") {
+		t.Fatalf("re-init changed the code or the server, or kept the name: %q", out)
+	}
+	// --force makes a new code, on the same server.
 	_, out, _ = run(t, dir, "init", "--force")
-	if codeLine(t, out) == code1 {
-		t.Fatal("init --force kept the same code")
+	if codeLine(t, out) == code1 || !strings.Contains(out, "ws://192.168.1.10:7341/ws") {
+		t.Fatalf("init --force kept the same code or lost the server: %q", out)
 	}
 
 	if code, _, _ := run(t, dir, "allow", "nope"); code != exitError {

@@ -41,7 +41,7 @@ Usage:
   fileswap [--config <dir>] <command> [options]
 
 Commands:
-  init     --name <name> [--server <url>] [--dir <path>]
+  init     [--name <name>] [--server <url>] [--dir <path>]
                                              Create this node's identity
   id       [--qr]                            Show this node's name, code, key fingerprint and pairing link (--qr: as a QR code)
   sync     <code|link>                       Pair with a device (it must accept)    (alias: -sync)
@@ -72,7 +72,7 @@ for transfers, straight to the other device.
 Options:
   --config <dir>   Config directory (default: $FILESWAP_CONFIG, else $XDG_CONFIG_HOME/fileswap, else ~/.config/fileswap)
 `,
-		"help.init": `Usage: fileswap init --name <name> [--server <url>] [--dir <path>] [--kind <kind>] [--force]
+		"help.init": `Usage: fileswap init [--name <name>] [--server <url>] [--dir <path>] [--kind <kind>] [--force]
 
 Creates this node's identity: a private secret stored in the config directory
 and the public device code derived from it, plus the signing key and pairing
@@ -80,9 +80,10 @@ token for end-to-end checks. Running init again keeps the code and only updates
 the name or server; --force creates a new code and new keys (paired devices will
 have to pair again).
 
-  --name     Device name shown to other devices (required the first time)
-  --server   FileSwap server, e.g. ws://192.168.1.10:7341 or https://fileswap.example.com
-             (default: ws://localhost:7341)
+  --name     Device name shown to other devices (default: this machine's host name)
+  --server   FileSwap server, e.g. 192.168.1.10:7341 or https://fileswap.example.com
+             (default: the public server, https://www.fileswap.zip; running init
+             again keeps the one already set)
   --dir      Swap folder where received files are saved (default: ~/FileSwap)
   --kind     How other devices see it: server (default), desktop, laptop, phone, tablet
   --force    Replace the identity with a new one
@@ -217,8 +218,8 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"help.help":             "Usage: fileswap help [command]\n",
 
 		"err.unknownCommand": "unknown command %q (run `fileswap --help`)",
-		"err.notInit":        "this node has no identity yet; run: fileswap init --name <name>",
-		"err.nameRequired":   "--name is required the first time",
+		"err.notInit":        "this node has no identity yet; run: fileswap init",
+		"err.nameRequired":   "--name is required the first time (this machine has no host name to use)",
 		"err.badCode":        "%q is not a valid device code (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)",
 		"err.badTarget":      "%q is not a valid device code (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) or pairing link",
 		"err.badLink":        "invalid pairing link: %v",
@@ -246,6 +247,7 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 
 		"init.created":      "Identity created.",
 		"init.updated":      "Identity updated (device code unchanged).",
+		"init.publicServer": "Using the public server www.fileswap.zip. To use your own: fileswap init --server <host:port>",
 		"init.phi":          "Note: do not use FileSwap for patient or medical data (PHI) — it is early software and has not been reviewed for that.",
 		"peers.none":        "None yet. Pair one with `fileswap sync <code>`, or with `fileswap start -f` and the web app.",
 		"peers.unreachable": "Cannot reach %s; showing the saved list without online status.",
@@ -382,7 +384,7 @@ Uso:
   fileswap [--config <dir>] <comando> [opciones]
 
 Comandos:
-  init     --name <nombre> [--server <url>] [--dir <ruta>]
+  init     [--name <nombre>] [--server <url>] [--dir <ruta>]
                                              Crea la identidad de este nodo
   id       [--qr]                            Muestra el nombre, el código, la huella de la clave y el enlace de vinculación (--qr: como QR)
   sync     <código|enlace>                   Se vincula con un dispositivo (debe aceptar)       (alias: -sync)
@@ -413,7 +415,7 @@ para las transferencias, directamente al otro dispositivo.
 Opciones:
   --config <dir>   Directorio de configuración (por defecto: $FILESWAP_CONFIG, si no $XDG_CONFIG_HOME/fileswap, si no ~/.config/fileswap)
 `,
-		"help.init": `Uso: fileswap init --name <nombre> [--server <url>] [--dir <ruta>] [--kind <tipo>] [--force]
+		"help.init": `Uso: fileswap init [--name <nombre>] [--server <url>] [--dir <ruta>] [--kind <tipo>] [--force]
 
 Crea la identidad de este nodo: un secreto privado guardado en el directorio de
 configuración y el código público que se deriva de él, más la clave de firma y
@@ -422,9 +424,10 @@ a ejecutar init, el código se mantiene y solo cambian el nombre o el servidor;
 --force crea un código y claves nuevos (los dispositivos vinculados tendrán que
 vincularse de nuevo).
 
-  --name     Nombre que verán los otros dispositivos (obligatorio la primera vez)
-  --server   Servidor FileSwap, p. ej. ws://192.168.1.10:7341 o https://fileswap.ejemplo.com
-             (por defecto: ws://localhost:7341)
+  --name     Nombre que verán los otros dispositivos (por defecto: el nombre de host del equipo)
+  --server   Servidor FileSwap, p. ej. 192.168.1.10:7341 o https://fileswap.ejemplo.com
+             (por defecto: el servidor público, https://www.fileswap.zip; si vuelves a
+             ejecutar init, se mantiene el que ya tenga)
   --dir      Carpeta de swap donde se guarda lo recibido (por defecto: ~/FileSwap)
   --kind     Cómo lo ven los otros dispositivos: server (por defecto), desktop, laptop, phone, tablet
   --force    Reemplaza la identidad por una nueva
@@ -561,8 +564,8 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"help.help":             "Uso: fileswap help [comando]\n",
 
 		"err.unknownCommand": "comando desconocido %q (ejecuta `fileswap --help`)",
-		"err.notInit":        "este nodo aún no tiene identidad; ejecuta: fileswap init --name <nombre>",
-		"err.nameRequired":   "--name es obligatorio la primera vez",
+		"err.notInit":        "este nodo aún no tiene identidad; ejecuta: fileswap init",
+		"err.nameRequired":   "--name es obligatorio la primera vez (este equipo no tiene un nombre de host que usar)",
 		"err.badCode":        "%q no es un código de dispositivo válido (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)",
 		"err.badTarget":      "%q no es un código de dispositivo válido (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) ni un enlace de vinculación",
 		"err.badLink":        "enlace de vinculación no válido: %v",
@@ -590,6 +593,7 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 
 		"init.created":      "Identidad creada.",
 		"init.updated":      "Identidad actualizada (el código no cambia).",
+		"init.publicServer": "Usando el servidor público www.fileswap.zip. Para usar el tuyo: fileswap init --server <host:puerto>",
 		"init.phi":          "Aviso: no uses FileSwap con datos de pacientes ni información médica (PHI); es software en desarrollo y no se ha revisado para eso.",
 		"peers.none":        "Ninguno todavía. Vincula uno con `fileswap sync <código>`, o con `fileswap start -f` y la app web.",
 		"peers.unreachable": "No se puede llegar a %s; se muestra la lista guardada sin estado en línea.",

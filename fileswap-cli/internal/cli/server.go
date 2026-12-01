@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// DefaultServer is used by `init` when --server is not given.
-const DefaultServer = "ws://localhost:7341/ws"
+// DefaultServer is the public FileSwap server, used by `init` when --server is
+// not given and the node has no server yet. Change it with `init --server`.
+const DefaultServer = "wss://www.fileswap.zip/ws"
 
 // NormalizeServer accepts the forms people actually type — "host:7341",
 // "http://host:7341", "https://example.com", "ws://host:7341/ws" — and
