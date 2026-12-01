@@ -341,6 +341,14 @@
     .peer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; }
     .peer-id { font-family: var(--font-mono); font-size: .72rem; color: var(--muted); }
     .peer-hint { font-size: .74rem; color: var(--green); font-weight: 600; }
+    .e2e-badge {
+      border: 0; background: none; padding: 0; cursor: pointer;
+      font-family: inherit; font-size: .72rem; font-weight: 600; color: var(--muted);
+    }
+    .e2e-badge:hover { text-decoration: underline; }
+    .e2e-badge.verified { color: var(--green); }
+    .e2e-badge.none, .e2e-badge.changed { color: var(--red); }
+    .code-box.e2e-code { font-size: 1.2rem; letter-spacing: .08em; }
     /* rubber stamp */
     .peer-label {
       display: inline-block;
@@ -892,6 +900,7 @@
       <div class="field-label" style="margin-bottom:6px" data-i18n="request.code">Código del dispositivo</div>
       <div class="code-box" id="requester-id">—</div>
     </div>
+    <div class="modal-sub" style="font-size:.78rem" id="requester-e2e" hidden></div>
     <div class="modal-sub" style="font-size:.78rem" data-i18n="request.warning">Acepta solo si reconoces este código: el nombre lo elige cada dispositivo y puede repetirse.</div>
     <div class="modal-actions">
       <button class="btn btn-primary" id="pair-accept-btn" data-i18n="request.accept">✓ Aceptar</button>
@@ -1021,6 +1030,23 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="e2e-modal">
+  <div class="modal" role="dialog" aria-labelledby="e2e-title">
+    <div class="modal-title" id="e2e-title">🔒</div>
+    <div class="modal-sub" id="e2e-body"></div>
+    <div id="e2e-code-wrap">
+      <div class="field-label" style="margin-bottom:6px" data-i18n="e2e.codeLabel">Código de seguridad</div>
+      <div class="code-box e2e-code" id="e2e-code">—</div>
+      <div class="modal-sub" style="font-size:.78rem;margin-top:8px" data-i18n="e2e.codeHint">Compáralo con el del otro dispositivo (🔒 en su lista, o fileswap verify en la CLI). Si coinciden, nadie se ha puesto en medio.</div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" id="e2e-verify-btn" data-i18n="e2e.verify">✓ Coincide</button>
+      <button class="btn btn-primary" id="e2e-accept-btn" data-i18n="e2e.accept">Aceptar la nueva clave</button>
+      <button class="btn btn-ghost" id="e2e-close-btn" data-i18n="common.close">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="unlink-modal">
   <div class="modal" role="dialog" aria-labelledby="unlink-title">
     <div class="modal-title" id="unlink-title" data-i18n="unlink.title">Desvincular dispositivo</div>
@@ -1115,7 +1141,7 @@ const ABOUT = {
   // Empty shows the button disabled.
   feedback: 'https://docs.google.com/forms/d/e/1FAIpQLSdxRyZ5igex7s950VevOtUG5gfJUaDNRLJnRBr1_39QK6bKPw/viewform',  // e.g. 'https://www.paypal.com/paypalme/TU_USUARIO' — the QR is generated from this link
 };
-const LEGAL_UPDATED = { es: '27 de noviembre de 2026', en: 'November 27, 2026' };
+const LEGAL_UPDATED = { es: '1 de diciembre de 2026', en: 'December 1, 2026' };
 const STORAGE_KEY        = 'fileswap_v1';
 const LEGACY_STORAGE_KEY = 'droplink_v1'; // app was called DropLink before
 const THEME_KEY          = 'fileswap_theme';
@@ -1171,6 +1197,34 @@ const I18N = {
     'request.wants':      'quiere vincularse contigo.',
     'request.code':       'Código del dispositivo',
     'request.warning':    'Acepta solo si reconoces este código: el nombre lo elige cada dispositivo y puede repetirse.',
+    'request.verified':        '🔒 Usó tu enlace o tu QR: su clave de cifrado está verificada.',
+    'request.unverified':      '🔒 Tendrá cifrado de extremo a extremo, sin verificar: no usó tu enlace ni tu QR. Luego puedes comparar el código de seguridad.',
+    'request.noE2E':           '⚠️ Este dispositivo no tiene cifrado de extremo a extremo.',
+    'e2e.badgeTitle':          'Cifrado de extremo a extremo',
+    'e2e.badge.verified':      '🔒 Verificado',
+    'e2e.badge.unverified':    '🔒 Cifrado',
+    'e2e.badge.none':          '⚠️ Sin cifrado E2E',
+    'e2e.badge.changed':       '⚠️ Clave cambiada',
+    'e2e.title.verified':      '🔒 Cifrado de extremo a extremo',
+    'e2e.title.unverified':    '🔒 Cifrado de extremo a extremo',
+    'e2e.title.none':          '⚠️ Sin cifrado de extremo a extremo',
+    'e2e.title.changed':       '⚠️ La clave de este dispositivo cambió',
+    'e2e.body.verified':       'Los archivos y el clipboard que intercambias con <b>{name}</b> van cifrados de extremo a extremo y ya comprobaste su clave: solo tus dos dispositivos pueden leerlos, ni siquiera el servidor.',
+    'e2e.body.unverified':     'Los archivos y el clipboard que intercambias con <b>{name}</b> van cifrados de extremo a extremo: solo tus dos dispositivos pueden leerlos. Para comprobar que nadie se puso en medio al vincularlos, compara este código con el que muestra {name}.',
+    'e2e.body.none':           '<b>{name}</b> no tiene cifrado de extremo a extremo: usa una versión antigua de FileSwap o se abrió por HTTP. Las transferencias van cifradas igualmente, pero quien controle el servidor podría ponerse en medio. Al actualizarlo (o abrirlo por HTTPS) se activa solo.',
+    'e2e.body.noneSelf':       'Este navegador no tiene cifrado de extremo a extremo porque abriste FileSwap por HTTP, sin HTTPS. Las transferencias van cifradas igualmente, pero quien controle el servidor podría ponerse en medio. Ábrelo por HTTPS para activarlo.',
+    'e2e.body.changed':        'La clave de <b>{name}</b> no es la que tenías guardada. Puede que se borraran los datos del navegador o se reinstalara FileSwap, o que alguien intente hacerse pasar por ese dispositivo. No se transfiere nada hasta que lo decidas: compara este código con el que muestra {name} y, si coincide, acepta la nueva clave. Si no, desvincúlalo.',
+    'e2e.body.changedDropped': '<b>{name}</b> ya no envía su clave de cifrado (una versión antigua, o abierto por HTTP), o alguien intenta hacerse pasar por ese dispositivo. No se transfiere nada. Para seguir, desvincúlalo y vuelve a vincularlo.',
+    'e2e.codeLabel':           'Código de seguridad',
+    'e2e.codeHint':            'Compáralo con el del otro dispositivo (🔒 en su lista, o fileswap verify en la CLI). Si coinciden, nadie se ha puesto en medio.',
+    'e2e.verify':              '✓ Coincide',
+    'e2e.accept':              'Aceptar la nueva clave',
+    'toast.keyChanged':        '⚠️ La clave de {name} cambió: no se transferirá nada hasta que lo revises',
+    'toast.keyAccepted':       '🔒 Nueva clave de {name} aceptada',
+    'toast.verified':          '🔒 {name} verificado',
+    'toast.e2eFailed':         '🔒 No se pudo verificar el cifrado de extremo a extremo: no se transfirió nada',
+    'toast.pairMismatch':      '⚠️ La clave de ese dispositivo no coincide con la de su enlace o QR, así que no se vinculó: alguien podría estar haciéndose pasar por él',
+    'clip.e2eFailed':          '🔒 No se pudo verificar el cifrado con {name}: no se pidió su clipboard.',
     'request.accept':     '✓ Aceptar',
     'request.reject':     'Rechazar',
 
@@ -1362,6 +1416,34 @@ const I18N = {
     'request.wants':      'wants to link with you.',
     'request.code':       'Device code',
     'request.warning':    'Only accept if you recognize this code: each device picks its own name, and names can repeat.',
+    'request.verified':        '🔒 It used your link or QR: its encryption key is verified.',
+    'request.unverified':      '🔒 It will be end-to-end encrypted, unverified: it did not use your link or QR. You can compare the safety code later.',
+    'request.noE2E':           '⚠️ This device has no end-to-end encryption.',
+    'e2e.badgeTitle':          'End-to-end encryption',
+    'e2e.badge.verified':      '🔒 Verified',
+    'e2e.badge.unverified':    '🔒 Encrypted',
+    'e2e.badge.none':          '⚠️ No E2E encryption',
+    'e2e.badge.changed':       '⚠️ Key changed',
+    'e2e.title.verified':      '🔒 End-to-end encryption',
+    'e2e.title.unverified':    '🔒 End-to-end encryption',
+    'e2e.title.none':          '⚠️ No end-to-end encryption',
+    'e2e.title.changed':       '⚠️ This device’s key changed',
+    'e2e.body.verified':       'Files and clipboard items you exchange with <b>{name}</b> are end-to-end encrypted and you checked its key: only your two devices can read them, not even the server.',
+    'e2e.body.unverified':     'Files and clipboard items you exchange with <b>{name}</b> are end-to-end encrypted: only your two devices can read them. To check that nobody got in the middle when you linked them, compare this code with the one {name} shows.',
+    'e2e.body.none':           '<b>{name}</b> has no end-to-end encryption: it runs an old version of FileSwap or was opened over HTTP. Transfers are still encrypted, but whoever controls the server could get in the middle. Updating it (or opening it over HTTPS) turns it on.',
+    'e2e.body.noneSelf':       'This browser has no end-to-end encryption because you opened FileSwap over HTTP, without HTTPS. Transfers are still encrypted, but whoever controls the server could get in the middle. Open it over HTTPS to turn it on.',
+    'e2e.body.changed':        'The key of <b>{name}</b> is not the one you had saved. Its browser data may have been cleared or FileSwap reinstalled, or someone may be trying to pass as that device. Nothing is transferred until you decide: compare this code with the one {name} shows and, if it matches, accept the new key. If not, unlink it.',
+    'e2e.body.changedDropped': '<b>{name}</b> no longer sends its encryption key (an old version, or opened over HTTP), or someone is trying to pass as that device. Nothing is transferred. To go on, unlink it and link it again.',
+    'e2e.codeLabel':           'Safety code',
+    'e2e.codeHint':            'Compare it with the other device’s (🔒 in its list, or fileswap verify on the CLI). If they match, nobody is in the middle.',
+    'e2e.verify':              '✓ It matches',
+    'e2e.accept':              'Accept the new key',
+    'toast.keyChanged':        '⚠️ The key of {name} changed: nothing will be transferred until you review it',
+    'toast.keyAccepted':       '🔒 New key of {name} accepted',
+    'toast.verified':          '🔒 {name} verified',
+    'toast.e2eFailed':         '🔒 End-to-end encryption could not be verified: nothing was transferred',
+    'toast.pairMismatch':      '⚠️ That device’s key does not match the one in its link or QR, so it was not linked: someone may be passing as it',
+    'clip.e2eFailed':          '🔒 Encryption with {name} could not be verified: its clipboard was not requested.',
     'request.accept':     '✓ Accept',
     'request.reject':     'Reject',
 
@@ -1540,7 +1622,7 @@ let state = {
   deviceId:   null,   // public, derived by the server from deviceSecret
   deviceName: null,
   deviceKind: null,   // laptop | desktop | phone | tablet | server — the icon other devices show
-  pairs:      [],   // [{id, name}]
+  pairs:      [],   // [{id, name, kind, key, verified, changed, newKey}] — key: pinned signing key (§6)
   peers:      {},   // deviceId → {name, online: bool}
 };
 
@@ -1608,6 +1690,7 @@ function registerMsg() {
     name:      state.deviceName,
     kind:      state.deviceKind,
     pairedIds: state.pairs.map(p => p.id),
+    key:       myKeys?.key,
   };
 }
 
@@ -1673,8 +1756,10 @@ function handleServerMsg(msg) {
       state.peers[deviceId].name   = name;
       state.peers[deviceId].online = online;
       if (online) rememberKind(deviceId, kind);
+      const keyChanged = online && notePeerKey(deviceId, msg.key);
       renderPeers();
-      toast(t(online ? 'toast.peerOnline' : 'toast.peerOffline', { name }));
+      if (keyChanged) toast(t('toast.keyChanged', { name }), 6000);
+      else toast(t(online ? 'toast.peerOnline' : 'toast.peerOffline', { name }));
       if (!online) failConnectingTransfers(deviceId);
       break;
     }
@@ -1684,19 +1769,14 @@ function handleServerMsg(msg) {
       pendingPairRequest = from;
       document.getElementById('requester-name').textContent = `${deviceEmoji(from.kind, from.name)} ${from.name}`;
       document.getElementById('requester-id').textContent   = from.id;
+      checkPairRequest(from, msg.proof);
       openModal('pair-request-modal');
       break;
     }
 
-    case 'pair-accepted': {
-      const { from } = msg;
-      addPair(from.id, from.name, from.kind);
-      state.peers[from.id] = { name: from.name, online: true };
-      renderPeers();
-      closeModal('qr-modal');
-      toast(t('toast.paired', { name: from.name }));
+    case 'pair-accepted':
+      onPairAccepted(msg.from);
       break;
-    }
 
     case 'pair-rejected':
       toast(t('toast.rejected'));
@@ -1737,10 +1817,227 @@ function rememberKind(id, kind) {
     saveState();
   }
 }
+// Pins the key a device announced while pairing (verified: checked against our link, or its link)
+function pinKey(id, key, verified) {
+  const pair = state.pairs.find(p => p.id === id);
+  if (!pair) return;
+  if (HAS_E2E && !pair.key && typeof key === 'string' && KEY_RE.test(key)) {
+    pair.key = key;
+    pair.verified = verified;
+    saveState();
+  } else if (notePeerKey(id, key)) {
+    toast(t('toast.keyChanged', { name: pair.name }), 6000);
+  }
+}
+
+const expectedFp = new Map(); // device code → key fingerprint from its pairing link
+
+async function onPairAccepted(from) {
+  const expected = expectedFp.get(from.id);
+  expectedFp.delete(from.id);
+  if (expected && HAS_E2E) {
+    const fp = typeof from.key === 'string' && KEY_RE.test(from.key) ? await keyFingerprint(from.key) : '';
+    if (fp !== expected) {
+      // Its link said which key that device has, and this is another one
+      wsSend({ type: 'unpair', with: from.id });
+      delete state.peers[from.id];
+      renderPeers();
+      closeModal('qr-modal');
+      toast(t('toast.pairMismatch'), 8000);
+      return;
+    }
+  }
+  addPair(from.id, from.name, from.kind);
+  pinKey(from.id, from.key, !!expected);
+  state.peers[from.id] = { name: from.name, online: true };
+  renderPeers();
+  closeModal('qr-modal');
+  toast(t('toast.paired', { name: from.name }));
+}
+
+// Shows in the request modal whether the requester used our link or QR
+async function checkPairRequest(from, proof) {
+  const el = document.getElementById('requester-e2e');
+  const hasKey = typeof from.key === 'string' && KEY_RE.test(from.key);
+  from.verified = false;
+  el.hidden = !HAS_E2E;
+  el.textContent = t(hasKey ? 'request.unverified' : 'request.noE2E');
+  if (!hasKey || !myKeys || typeof proof !== 'string') return;
+  if (proof === await pairProof(myKeys.token, from.id, state.deviceId, from.key).catch(() => '')) {
+    from.verified = true;
+    if (pendingPairRequest === from) el.textContent = t('request.verified');
+  }
+}
+
 function removePair(id) {
   state.pairs = state.pairs.filter(p => p.id !== id);
   delete state.peers[id];
   saveState();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  END-TO-END (docs/protocol.md §6)
+// ═══════════════════════════════════════════════════════════════
+// This device signs its SDP with a key that never leaves it; peers check the
+// signature against the key they pinned when pairing, so the server cannot
+// sit in the middle of the DTLS connection. Web Crypto only exists on HTTPS
+// and localhost: on plain HTTP this device has no key and peers say so.
+const HAS_E2E = !!(window.isSecureContext && crypto.subtle);
+const KEY_RE = /^[A-Za-z0-9_-]{87}$/;
+const ECDSA_P256 = { name: 'ECDSA', namedCurve: 'P-256' };
+const ECDSA_SHA256 = { name: 'ECDSA', hash: 'SHA-256' };
+let myKeys = null; // { priv: CryptoKey, raw: Uint8Array, key, fp, token }
+const peerKeyCache = new Map(); // key → CryptoKey
+
+const utf8 = (s) => new TextEncoder().encode(s);
+const toHex = (buf) => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (s) => Uint8Array.from(s.match(/../g) || [], h => parseInt(h, 16));
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const keyFingerprint = async (key) => toHex(await crypto.subtle.digest('SHA-256', unb64u(key))).slice(0, 32);
+
+// Its own database, so opening it never waits on another tab's clipboard database
+function keysDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('fileswap-keys', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('keys', { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function keysTx(db, mode, fn) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('keys', mode);
+    const req = fn(tx.objectStore('keys'));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function loadKeys() {
+  if (!HAS_E2E) return;
+  try {
+    const db = await keysDB();
+    let rec = await keysTx(db, 'readonly', (s) => s.get('self'));
+    if (!rec) {
+      const pair = await crypto.subtle.generateKey(ECDSA_P256, false, ['sign', 'verify']);
+      const fresh = { id: 'self', priv: pair.privateKey, raw: new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)), token: newTid() };
+      // add() fails if another tab got there first: then use its key
+      await keysTx(db, 'readwrite', (s) => s.add(fresh)).catch(() => {});
+      rec = await keysTx(db, 'readonly', (s) => s.get('self'));
+    }
+    db.close();
+    const key = b64u(rec.raw);
+    myKeys = { priv: rec.priv, raw: rec.raw, key, fp: await keyFingerprint(key), token: rec.token };
+  } catch (err) {
+    console.warn('e2e keys', err);
+  }
+}
+
+const peerPublicKey = async (key) => {
+  if (!peerKeyCache.has(key)) peerKeyCache.set(key, await crypto.subtle.importKey('raw', unb64u(key), ECDSA_P256, false, ['verify']));
+  return peerKeyCache.get(key);
+};
+
+const sdpPayload = (type, tid, from, to, sdp) => utf8(`fileswap-sdp-v1\n${type}\n${tid}\n${from}\n${to}\n${sdp}`);
+
+async function signSdp(type, tid, to, sdp) {
+  if (!myKeys) return undefined;
+  return b64u(await crypto.subtle.sign(ECDSA_SHA256, myKeys.priv, sdpPayload(type, tid, state.deviceId, to, sdp)));
+}
+
+// Whether an offer/answer from a paired device may be used
+async function sdpTrusted(fromId, data) {
+  const pair = state.pairs.find(p => p.id === fromId);
+  if (!HAS_E2E || !pair?.key) return true; // that device has no end-to-end encryption
+  if (pair.changed || typeof data.sig !== 'string') return false;
+  try {
+    return await crypto.subtle.verify(ECDSA_SHA256, await peerPublicKey(pair.key), unb64u(data.sig),
+      sdpPayload(data.type, data.tid ?? '', fromId, state.deviceId, data.sdp));
+  } catch {
+    return false;
+  }
+}
+
+async function pairProof(token, from, to, fromKey) {
+  const k = await crypto.subtle.importKey('raw', fromHex(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return toHex(await crypto.subtle.sign('HMAC', k, utf8(`fileswap-pair-v1\n${from}\n${to}\n${fromKey}`)));
+}
+
+// 12 digits that both devices show for the same pair of keys
+async function safetyCode(keyA, keyB) {
+  let [lo, hi] = [unb64u(keyA), unb64u(keyB)];
+  const i = lo.findIndex((b, j) => b !== hi[j]);
+  if (i >= 0 && lo[i] > hi[i]) [lo, hi] = [hi, lo];
+  const prefix = utf8('fileswap-safety-v1\n');
+  const buf = new Uint8Array(prefix.length + lo.length + hi.length);
+  buf.set(prefix); buf.set(lo, prefix.length); buf.set(hi, prefix.length + lo.length);
+  const n = new DataView(await crypto.subtle.digest('SHA-256', buf)).getBigUint64(0) % 1000000000000n;
+  return n.toString().padStart(12, '0').replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
+// verified | unverified | none | changed
+function e2eState(pair) {
+  if (!HAS_E2E || !pair?.key) return 'none';
+  if (pair.changed) return 'changed';
+  return pair.verified ? 'verified' : 'unverified';
+}
+
+// A paired device announced its key (presence, pair-accepted): pin the first
+// one, and never silently replace or drop a pinned key. True when it just
+// found a key change, for the caller to tell the user.
+function notePeerKey(id, key) {
+  const pair = state.pairs.find(p => p.id === id);
+  if (!HAS_E2E || !pair) return false;
+  key = typeof key === 'string' && KEY_RE.test(key) ? key : '';
+  if (!pair.key) {
+    if (key) { pair.key = key; pair.verified = false; saveState(); }
+  } else if (key === pair.key) {
+    if (pair.changed) { delete pair.changed; delete pair.newKey; saveState(); }
+  } else if (!pair.changed || pair.newKey !== key) {
+    pair.changed = true;
+    pair.newKey = key;
+    saveState();
+    return true;
+  }
+  return false;
+}
+
+// ─── Security modal (one paired device) ───────────────────────────────────
+let e2eTarget = null;
+
+async function openE2EModal(id) {
+  const pair = state.pairs.find(p => p.id === id);
+  if (!pair) return;
+  e2eTarget = id;
+  const st = e2eState(pair);
+  const name = escHtml(pair.name);
+  const shownKey = st === 'changed' ? pair.newKey : pair.key;
+  const code = myKeys && shownKey ? await safetyCode(myKeys.key, shownKey) : '';
+  if (e2eTarget !== id) return;
+  document.getElementById('e2e-title').textContent = t(`e2e.title.${st}`);
+  document.getElementById('e2e-body').innerHTML = t(`e2e.body.${st}${st === 'none' && !HAS_E2E ? 'Self' : ''}${st === 'changed' && !code ? 'Dropped' : ''}`, { name });
+  document.getElementById('e2e-code-wrap').hidden = !code;
+  document.getElementById('e2e-code').textContent = code;
+  document.getElementById('e2e-verify-btn').hidden = st !== 'unverified';
+  document.getElementById('e2e-accept-btn').hidden = !(st === 'changed' && code);
+  openModal('e2e-modal');
+}
+
+function e2eConfirm(acceptNewKey) {
+  const pair = state.pairs.find(p => p.id === e2eTarget);
+  closeModal('e2e-modal');
+  if (!pair) return;
+  if (acceptNewKey) {
+    pair.key = pair.newKey;
+    delete pair.changed;
+    delete pair.newKey;
+  }
+  pair.verified = true; // either way the user just compared the safety code
+  saveState();
+  renderPeers();
+  toast(t(acceptNewKey ? 'toast.keyAccepted' : 'toast.verified', { name: pair.name }));
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1822,6 +2119,7 @@ const ABORT_TOASTS = {
   CANCELLED:     'toast.peerCancelled',
   BUSY:          'toast.peerBusy',
   NOT_RECEIVING: 'toast.peerNotReceiving',
+  E2E_FAILED:    'toast.e2eFailed',
 };
 
 // A paired device went offline: transfers still connecting can't finish
@@ -1856,6 +2154,13 @@ async function handleSignal(fromId, data) {
   if (tr && tr.peerId !== fromId) return;
   try {
     if (data.type === 'offer') {
+      if (!(await sdpTrusted(fromId, data))) {
+        wsSend({ type: 'signal', to: fromId, data: { type: 'abort', tid: data.tid, reason: 'E2E_FAILED' } });
+        toast(t('toast.e2eFailed'), 6000);
+        return;
+      }
+      tr = transfers.get(tid); // may have changed while checking
+      if (tr && tr.peerId !== fromId) return;
       if (tr) {
         if (!tid.startsWith('legacy:')) return; // duplicate offer
         endTransfer(tid);
@@ -1864,9 +2169,15 @@ async function handleSignal(fromId, data) {
       await setRemote(tr, { type: 'offer', sdp: data.sdp });
       const answer = await tr.pc.createAnswer();
       await tr.pc.setLocalDescription(answer);
-      wsSend({ type: 'signal', to: fromId, data: { type: 'answer', sdp: answer.sdp, tid: data.tid } });
+      const sig = await signSdp('answer', data.tid ?? '', fromId, answer.sdp);
+      wsSend({ type: 'signal', to: fromId, data: { type: 'answer', sdp: answer.sdp, tid: data.tid, sig } });
     } else if (data.type === 'answer') {
-      if (tr && !tr.remoteSet) await setRemote(tr, { type: 'answer', sdp: data.sdp });
+      if (!tr || tr.remoteSet) return;
+      if (!(await sdpTrusted(fromId, data))) {
+        failTransfer(tid, 'toast.e2eFailed', { notify: true, reason: 'E2E_FAILED' });
+        return;
+      }
+      if (transfers.get(tid) === tr && !tr.remoteSet) await setRemote(tr, { type: 'answer', sdp: data.sdp });
     } else if (data.type === 'candidate') {
       if (!tr || !data.candidate) return;
       if (tr.remoteSet) {
@@ -1932,6 +2243,8 @@ async function* readFileChunks(file, counter) {
 }
 
 async function sendSource(targetId, src) {
+  const pair = state.pairs.find(p => p.id === targetId);
+  if (e2eState(pair) === 'changed') { toast(t('toast.keyChanged', { name: pair.name }), 6000); return; }
   const tid = newTid();
   const tr = createTransfer(tid, targetId);
   const { pc } = tr;
@@ -2026,7 +2339,8 @@ async function sendSource(targetId, src) {
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
-  wsSend({ type: 'signal', to: targetId, data: { type: 'offer', sdp: offer.sdp, tid } });
+  const sig = await signSdp('offer', tid, targetId, offer.sdp);
+  wsSend({ type: 'signal', to: targetId, data: { type: 'offer', sdp: offer.sdp, tid, sig } });
 }
 
 // ─── ZIP, written while sending ────────────────────────────────────────────
@@ -2539,6 +2853,7 @@ function serveClipChannel(dc, peerId, tid) {
 // ─── Viewer side ──────────────────────────────────────────────────────────
 function clipRequest(peerId, req) {
   return new Promise((resolve, reject) => {
+    if (e2eState(state.pairs.find(p => p.id === peerId)) === 'changed') { reject(new Error('E2E_FAILED')); return; }
     const tid = newTid();
     const tr = createTransfer(tid, peerId);
     const dc = tr.pc.createDataChannel('fileswap-clip', { ordered: true });
@@ -2552,7 +2867,7 @@ function clipRequest(peerId, req) {
       fn(v);
     };
     const timer = setTimeout(() => done(reject, new Error('TIMEOUT')), CLIP_REQUEST_TIMEOUT_MS);
-    tr.fail = () => done(reject, new Error('CONNECTION'));
+    tr.fail = (key) => done(reject, new Error(key === 'toast.e2eFailed' ? 'E2E_FAILED' : 'CONNECTION'));
     tr.onAbort = (reason) => done(reject, new Error(reason || 'NO_CLIPBOARD'));
     dc.onopen = () => { tr.open = true; dc.send(JSON.stringify(req)); };
     dc.onmessage = (ev) => {
@@ -2563,7 +2878,10 @@ function clipRequest(peerId, req) {
     };
     tr.pc.createOffer()
       .then((offer) => tr.pc.setLocalDescription(offer).then(() => offer))
-      .then((offer) => wsSend({ type: 'signal', to: peerId, data: { type: 'offer', sdp: offer.sdp, tid, kind: 'clip' } }))
+      .then(async (offer) => {
+        const sig = await signSdp('offer', tid, peerId, offer.sdp);
+        wsSend({ type: 'signal', to: peerId, data: { type: 'offer', sdp: offer.sdp, tid, kind: 'clip', sig } });
+      })
       .catch((err) => done(reject, err));
   });
 }
@@ -2685,8 +3003,8 @@ async function refreshPeerClip() {
       live = true;
       saveClipCache(peerId, list);
     } catch (err) {
-      if (err.message === 'NO_CLIPBOARD') {
-        stateEl.textContent = t('clip.notShared', { name });
+      if (err.message === 'NO_CLIPBOARD' || err.message === 'E2E_FAILED') {
+        stateEl.textContent = t(err.message === 'E2E_FAILED' ? 'clip.e2eFailed' : 'clip.notShared', { name });
         listEl.innerHTML = '';
         return;
       }
@@ -2802,6 +3120,7 @@ function renderPeers() {
   for (const pair of state.pairs) {
     const peer   = state.peers[pair.id] || { name: pair.name, online: false };
     const online = peer.online;
+    const e2e    = e2eState(pair);
     const card   = document.createElement('div');
     card.className = `peer-card ${online ? 'online' : ''}`;
     card.innerHTML = `
@@ -2815,6 +3134,7 @@ function renderPeers() {
           <span class="peer-label ${online ? 'online' : ''}">${t(online ? 'peer.online' : 'peer.offline')}</span>
           ${online ? `<span class="peer-hint">${t('peer.tapToSend')}</span>` : ''}
           <span class="peer-id" title="${escHtml(pair.id)}">#${escHtml(pair.id.slice(0, 8))}</span>
+          <button class="e2e-badge ${e2e}" title="${t('e2e.badgeTitle')}">${t('e2e.badge.' + e2e)}</button>
         </div>
       </div>
       <div class="peer-actions">
@@ -2824,8 +3144,9 @@ function renderPeers() {
     `;
     if (online) {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('.unlink-btn, .clip-btn')) return;
-        openSendModal(pair.id, pair.name);
+        if (e.target.closest('.unlink-btn, .clip-btn, .e2e-badge')) return;
+        if (e2e === 'changed') openE2EModal(pair.id);
+        else openSendModal(pair.id, pair.name);
       });
     }
     card.querySelector('.unlink-btn').addEventListener('click', (e) => {
@@ -2834,7 +3155,12 @@ function renderPeers() {
     });
     card.querySelector('.clip-btn').addEventListener('click', (e) => {
       e.stopPropagation();
-      openPeerClip(pair.id, pair.name);
+      if (e2e === 'changed') openE2EModal(pair.id);
+      else openPeerClip(pair.id, pair.name);
+    });
+    card.querySelector('.e2e-badge').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openE2EModal(pair.id);
     });
     list.appendChild(card);
   }
@@ -2909,7 +3235,9 @@ function escHtml(s) {
 let qrInstance = null;
 function showQRModal() {
   if (!state.deviceId) { toast(t('toast.connecting')); return; }
-  const pairUrl = `${location.origin}/?pair=${state.deviceId}&pname=${encodeURIComponent(state.deviceName)}`;
+  // After # (never sent to the server): our key's fingerprint and pairing token (§6)
+  const pairUrl = `${location.origin}/?pair=${state.deviceId}&pname=${encodeURIComponent(state.deviceName)}` +
+    (myKeys ? `#k=${myKeys.fp}&t=${myKeys.token}` : '');
   document.getElementById('qr-url-text').textContent = pairUrl;
   document.getElementById('my-code').textContent     = state.deviceId;
   document.getElementById('pair-code-input').value   = '';
@@ -2960,25 +3288,30 @@ function checkPairParam() {
   const pairId   = params.get('pair');
   const pairName = params.get('pname') || t('device.default');
   if (!pairId) return;
+  const frag  = new URLSearchParams(location.hash.slice(1));
+  const hex32 = (v) => (/^[0-9a-f]{32}$/.test(v || '') ? v : undefined);
 
   // Clean URL without reload
   history.replaceState({}, '', location.pathname);
 
   const match = pairId.match(UUID_RE);
-  if (match) requestPair(match[0].toLowerCase(), pairName);
+  if (match) requestPair(match[0].toLowerCase(), pairName, { fp: hex32(frag.get('k')), token: hex32(frag.get('t')) });
 }
 
 // Send a pair-request to a device by its UUID (from QR link or typed in).
 // Returns false if the request was not sent.
-function requestPair(targetId, label = targetId.slice(0, 8)) {
+function requestPair(targetId, label = targetId.slice(0, 8), { fp, token } = {}) {
   if (targetId === state.deviceId) { toast(t('toast.ownCode')); return false; }
   const existing = state.pairs.find(p => p.id === targetId);
   if (existing) { toast(t('toast.alreadyPaired', { name: existing.name })); return false; }
 
+  if (fp) expectedFp.set(targetId, fp);
   // Wait until the server has registered us
-  function trySend() {
+  async function trySend() {
     if (!wsReady || !state.deviceId) { setTimeout(trySend, 300); return; }
-    wsSend({ type: 'pair-request', to: targetId });
+    // Proves to that device that we got its link, so it can trust our key
+    const proof = token && myKeys ? await pairProof(token, state.deviceId, targetId, myKeys.key).catch(() => undefined) : undefined;
+    wsSend({ type: 'pair-request', to: targetId, proof });
     toast(t('toast.requestSent', { name: label }));
   }
   trySend();
@@ -3028,7 +3361,7 @@ const LEGAL = {
       </ul>
       <h3>4. Información sensible</h3>
       <hr></hr>
-      <p>Los archivos van cifrados en tránsito por WebRTC (DTLS), pero FileSwap todavía no añade un cifrado de extremo a extremo propio. <strong>No lo uses para información sensible o regulada</strong>, como datos médicos o de pacientes, datos financieros o documentos de identidad.</p>
+      <p>Los archivos y el clipboard van cifrados de extremo a extremo entre tus dispositivos (🔒 junto a cada uno en tu lista; los que muestran ⚠️ usan una versión antigua o HTTP y solo van cifrados en tránsito). Aun así, FileSwap no está pensado ni certificado para información regulada: <strong>no lo uses para información sensible o regulada</strong>, como datos médicos o de pacientes, datos financieros o documentos de identidad.</p>
       <h3>5. Sin garantías</h3>
       <hr></hr>
       <p>FileSwap se ofrece «tal cual» y «según disponibilidad», sin garantías de ningún tipo. Puede haber fallos, interrupciones o transferencias incompletas: conserva siempre tu copia original.</p>
@@ -3045,7 +3378,7 @@ const LEGAL = {
       <p class="summary">FileSwap no tiene cuentas ni usa cookies o analítica de terceros. El servidor nunca recibe el contenido de tus archivos y solo lleva totales de uso anónimos.</p>
       <h3>1. Tus archivos</h3>
       <hr></hr>
-      <p>Viajan directamente de un navegador a otro por WebRTC, cifrados en tránsito (DTLS). No pasan por el servidor ni se almacenan en él. En el dispositivo que los recibe se quedan en la memoria de la pestaña hasta que la cierras o la recargas, salvo que los descargues.</p>
+      <p>Viajan directamente de un navegador a otro por WebRTC, cifrados de extremo a extremo: solo los dos dispositivos pueden leerlos, ni siquiera el servidor. No pasan por el servidor ni se almacenan en él. En el dispositivo que los recibe se quedan en la memoria de la pestaña hasta que la cierras o la recargas, salvo que los descargues.</p>
       <h3>2. Qué maneja el servidor</h3>
       <hr></hr>
       <p>Para conectar los dispositivos, el servidor de señalización maneja, solo en memoria:</p>
@@ -3068,7 +3401,7 @@ const LEGAL = {
       <p>Estos totales no incluyen códigos de dispositivo, nombres, direcciones IP, ubicación ni nada sobre tus archivos (nombres, tamaños o contenido). Para contar dispositivos distintos sin saber cuáles son, se usa un valor que se descarta al terminar el día o la semana, así que no se puede seguir a nadie de un día a otro. Los totales se guardan hasta un año en un servidor propio y no se comparten con nadie.</p>
       <h3>4. Qué se guarda en tu navegador</h3>
       <hr></hr>
-      <p>En el almacenamiento local (localStorage) se guardan una clave secreta que identifica a tu dispositivo, su código y nombre, la lista de dispositivos vinculados y tus preferencias de tema e idioma. Tu clipboard (los textos y archivos que añades, hasta 24 h) y la última lista vista del clipboard de cada dispositivo vinculado se guardan en el almacenamiento del navegador (IndexedDB); solo tus dispositivos vinculados pueden verlo, directamente y sin pasar por el servidor. Puedes borrarlo todo, y desvincular este navegador de tus dispositivos, con «🧹 Desincronizar y reiniciar sesión», al final de la página principal, o eliminando los datos de este sitio desde tu navegador.</p>
+      <p>En el almacenamiento local (localStorage) se guardan una clave secreta que identifica a tu dispositivo, su código y nombre, la lista de dispositivos vinculados (con la clave pública de cada uno) y tus preferencias de tema e idioma. La clave privada de cifrado de este dispositivo se guarda en el almacenamiento del navegador (IndexedDB), sin poder exportarse, y nunca sale de él. Tu clipboard (los textos y archivos que añades, hasta 24 h) y la última lista vista del clipboard de cada dispositivo vinculado se guardan en el almacenamiento del navegador (IndexedDB); solo tus dispositivos vinculados pueden verlo, directamente y sin pasar por el servidor. Puedes borrarlo todo, y desvincular este navegador de tus dispositivos, con «🧹 Desincronizar y reiniciar sesión», al final de la página principal, o eliminando los datos de este sitio desde tu navegador.</p>
       <h3>5. Terceros</h3>
       <hr></hr>
       <ul>
@@ -3107,7 +3440,7 @@ const LEGAL = {
       </ul>
       <h3>4. Sensitive information</h3>
       <hr></hr>
-      <p>Files are <b>encrypted</b> in transit by WebRTC (DTLS), but FileSwap does not yet add its own end-to-end encryption. <strong>Do not use it for sensitive or regulated information</strong>, such as medical or patient data, financial data or identity documents.</p>
+      <p>Files and clipboard items are <b>end-to-end encrypted</b> between your devices (🔒 next to each one in your list; those showing ⚠️ run an old version or HTTP and are only encrypted in transit). Even so, FileSwap is not designed or certified for regulated information: <strong>do not use it for sensitive or regulated information</strong>, such as medical or patient data, financial data or identity documents.</p>
       <h3>5. No warranty</h3>
       <hr></hr>
       <p>FileSwap is provided “as is” and “as available”, without warranties of any kind. Failures, outages or incomplete transfers may happen: always keep your original copy.</p>
@@ -3124,7 +3457,7 @@ const LEGAL = {
       <p class="summary">FileSwap has no accounts and uses no cookies or third-party analytics. The server never receives the contents of your files and only keeps anonymous usage totals.</p>
       <h3>1. Your files</h3>
       <hr></hr>
-      <p>They travel directly from one browser to another over WebRTC, encrypted in transit (DTLS). They never go through the server and are never stored on it. On the receiving device they stay in the tab’s memory until you close or reload it, unless you download them.</p>
+      <p>They travel directly from one browser to another over WebRTC, end-to-end encrypted: only the two devices can read them, not even the server. They never go through the server and are never stored on it. On the receiving device they stay in the tab’s memory until you close or reload it, unless you download them.</p>
       <h3>2. What the server handles</h3>
       <hr></hr>
       <p>To connect devices, the signaling server handles, in memory only:</p>
@@ -3147,7 +3480,7 @@ const LEGAL = {
       <p>These totals include no device codes, names, IP addresses, location or anything about your files (names, sizes or contents). To count distinct devices without knowing which ones they are, a value is used that is thrown away when the day or week ends, so nobody can be followed from one day to the next. The totals are kept for up to a year on our own server and are not shared with anyone.</p>
       <h3>4. What is stored in your browser</h3>
       <hr></hr>
-      <p>Local storage (localStorage) keeps a secret key that identifies your device, its code and name, the list of linked devices and your theme and language preferences. Your clipboard (the texts and files you add, for up to 24 h) and the last list seen of each linked device’s clipboard are kept in the browser’s storage (IndexedDB); only your linked devices can see it, directly and without going through the server. You can delete all of it with “🧹 Desynchronize and restart session” at the bottom of the main page, or by clearing this site’s data in your browser.</p>
+      <p>Local storage (localStorage) keeps a secret key that identifies your device, its code and name, the list of linked devices (with each one’s public key) and your theme and language preferences. This device’s private encryption key is kept in the browser’s storage (IndexedDB), where it cannot be exported, and never leaves it. Your clipboard (the texts and files you add, for up to 24 h) and the last list seen of each linked device’s clipboard are kept in the browser’s storage (IndexedDB); only your linked devices can see it, directly and without going through the server. You can delete all of it with “🧹 Desynchronize and restart session” at the bottom of the main page, or by clearing this site’s data in your browser.</p>
       <h3>5. Third parties</h3>
       <hr></hr>
       <ul>
@@ -3252,7 +3585,7 @@ const GUIDE = {
       <li><strong>Tu código, tus vinculaciones y tu clipboard</strong> se guardan en este navegador. En una ventana privada se pierden al cerrarla; «🧹 Desincronizar y reiniciar sesión» los elimina.</li>
       <li><strong>Nada de esto se sube al servidor.</strong> El servidor solo cuenta totales de uso anónimos, sin saber quién eres (ver Privacidad).</li>
     </ul>
-    <p style="margin-top:12px">⚠️ Las transferencias van cifradas entre los dispositivos, pero todavía no hay cifrado de extremo a extremo propio: no lo uses para datos médicos, contraseñas ni claves.</p>`,
+    <p style="margin-top:12px">🔒 Las transferencias van cifradas de extremo a extremo entre tus dispositivos. Para asegurarte de que nadie se puso en medio, vincúlalos con el QR o el enlace, o compara el código de seguridad (toca 🔒 junto al dispositivo). Aun así, no lo uses para datos médicos, contraseñas ni claves.</p>`,
   en: () => `
     <p class="summary">FileSwap moves files and texts straight between your devices. The server only introduces them; what you send never goes through it.</p>
     <ol class="guide-steps">
@@ -3270,7 +3603,7 @@ const GUIDE = {
       <li><strong>Your code, your pairings and your clipboard</strong> are kept in this browser. In a private window they are lost when you close it; “🧹 Desynchronize and restart session” removes them.</li>
       <li><strong>None of it is uploaded to the server.</strong> The server only counts anonymous usage totals, without knowing who you are (see Privacy).</li>
     </ul>
-    <p style="margin-top:12px">⚠️ Transfers are encrypted between the devices, but there is no end-to-end encryption of our own yet: don’t use it for medical data, passwords or keys.</p>`,
+    <p style="margin-top:12px">🔒 Transfers are end-to-end encrypted between your devices. To be sure nobody got in the middle, link them with the QR or the link, or compare the safety code (tap 🔒 next to the device). Even so, don’t use it for medical data, passwords or keys.</p>`,
 };
 
 function showGuideTip() {
@@ -3303,10 +3636,12 @@ async function resetEverything(unpair) {
   try {
     (await clipDBPromise)?.close();
   } catch {}
-  await new Promise((resolve) => {
-    const req = indexedDB.deleteDatabase('fileswap');
-    req.onsuccess = req.onerror = req.onblocked = () => resolve();
-  });
+  for (const name of ['fileswap', 'fileswap-keys']) {
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  }
   try { sessionStorage.setItem('fileswap_reset_done', '1'); } catch {}
   location.replace(location.pathname);
 }
@@ -3418,6 +3753,9 @@ document.getElementById('rename-cancel-btn').addEventListener('click', () => clo
 
 document.getElementById('unlink-confirm-btn').addEventListener('click', confirmUnlink);
 document.getElementById('unlink-cancel-btn').addEventListener('click', () => closeModal('unlink-modal'));
+document.getElementById('e2e-verify-btn').addEventListener('click', () => e2eConfirm(false));
+document.getElementById('e2e-accept-btn').addEventListener('click', () => e2eConfirm(true));
+document.getElementById('e2e-close-btn').addEventListener('click', () => closeModal('e2e-modal'));
 
 document.getElementById('add-device-btn').addEventListener('click', showQRModal);
 
@@ -3469,6 +3807,7 @@ document.getElementById('pair-accept-btn').addEventListener('click', () => {
   if (!pendingPairRequest) return;
   wsSend({ type: 'pair-accept', to: pendingPairRequest.id });
   addPair(pendingPairRequest.id, pendingPairRequest.name, pendingPairRequest.kind);
+  pinKey(pendingPairRequest.id, pendingPairRequest.key, !!pendingPairRequest.verified);
   state.peers[pendingPairRequest.id] = { name: pendingPairRequest.name, online: true };
   renderPeers();
   closeModal('pair-request-modal');
@@ -3641,7 +3980,7 @@ function bootApp() {
   // Files received in an earlier session can no longer be reached; then check the disk works
   clearIncoming().then(checkStorage);
   showScreen('screen-home');
-  connectWS();
+  loadKeys().then(connectWS); // register with the signing key
   checkPairParam();
   if (migratedIdentity) toast(t('toast.reLink'), 6000);
   showGuideTip();

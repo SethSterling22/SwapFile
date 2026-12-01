@@ -7,6 +7,7 @@
 package identity
 
 import (
+	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/e2e"
 )
 
 // FileName is the identity file inside the config directory.
@@ -35,6 +38,38 @@ type Pair struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind,omitempty"` // as the device announces itself, see Kinds
+
+	// Key is the device's pinned public key (protocol v2), "" while none is known.
+	Key string `json:"key,omitempty"`
+	// Verified is set once the key came from the pairing link (or its proof) or
+	// the user compared the safety codes.
+	Verified bool `json:"verified,omitempty"`
+	// Changed means the device later presented another key, or none: nothing is
+	// exchanged with it until the user accepts the new key or unpairs. NewKey is
+	// the last key it presented ("" if none).
+	Changed bool   `json:"key_changed,omitempty"`
+	NewKey  string `json:"new_key,omitempty"`
+}
+
+// Key states of a pair, as shown to the user (docs/protocol.md §6, "Pinned keys").
+const (
+	KeyNone       = "none"       // no key: not end-to-end authenticated (v1 device)
+	KeyUnverified = "unverified" // key pinned on first use, not compared yet
+	KeyVerified   = "verified"   // key checked through the link, its proof or the safety code
+	KeyChanged    = "changed"    // another key than the pinned one: blocked
+)
+
+// KeyState is one of KeyNone, KeyUnverified, KeyVerified, KeyChanged.
+func (p Pair) KeyState() string {
+	switch {
+	case p.Changed:
+		return KeyChanged
+	case p.Key == "":
+		return KeyNone
+	case p.Verified:
+		return KeyVerified
+	}
+	return KeyUnverified
 }
 
 // Kinds are the device kinds a node can announce; other devices show them as icons.
@@ -66,7 +101,53 @@ type Identity struct {
 	Dir string `json:"dir,omitempty"`
 	// Kind is the device kind this node announces ("" = DefaultKind).
 	Kind string `json:"kind,omitempty"`
+	// SignKey is the node's ECDSA P-256 signing key (PKCS#8 in base64url) and
+	// PairToken its pairing token (32 hex): protocol v2, docs/protocol.md §6.
+	// Both are private; Load fills them in for identities from before v2.
+	SignKey   string `json:"sign_key,omitempty"`
+	PairToken string `json:"pair_token,omitempty"`
 }
+
+// EnsureKeys generates the signing key and the pairing token if missing and
+// reports whether it did.
+func (id *Identity) EnsureKeys() (bool, error) {
+	changed := false
+	if id.SignKey == "" {
+		k, err := e2e.GenerateKey()
+		if err != nil {
+			return false, fmt.Errorf("generate signing key: %w", err)
+		}
+		if id.SignKey, err = e2e.EncodePrivate(k); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	if id.PairToken == "" {
+		tok, err := e2e.GenerateToken()
+		if err != nil {
+			return false, err
+		}
+		id.PairToken = tok
+		changed = true
+	}
+	return changed, nil
+}
+
+// SigningKey parses the signing key.
+func (id *Identity) SigningKey() (*ecdsa.PrivateKey, error) { return e2e.DecodePrivate(id.SignKey) }
+
+// PublicKey is this node's public key as registered with the server ("" if
+// the signing key is unusable).
+func (id *Identity) PublicKey() string {
+	k, err := id.SigningKey()
+	if err != nil {
+		return ""
+	}
+	return e2e.PublicString(&k.PublicKey)
+}
+
+// Fingerprint is the fingerprint of this node's public key.
+func (id *Identity) Fingerprint() string { return e2e.Fingerprint(id.PublicKey()) }
 
 // KindOrDefault is the kind this node announces.
 func (id *Identity) KindOrDefault() string {
@@ -97,7 +178,11 @@ func New(name, server string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Identity{Version: 1, Secret: secret, Name: name, Server: server, Pairs: []Pair{}, Allow: []string{}}, nil
+	id := &Identity{Version: 1, Secret: secret, Name: name, Server: server, Pairs: []Pair{}, Allow: []string{}}
+	if _, err := id.EnsureKeys(); err != nil {
+		return nil, err
+	}
+	return id, nil
 }
 
 // GenSecret returns 32 random bytes as lowercase hex, the format the server expects.
@@ -173,6 +258,12 @@ func (id *Identity) Validate() error {
 	if strings.TrimSpace(id.Name) == "" {
 		return errors.New("empty device name in identity file")
 	}
+	if _, err := id.SigningKey(); err != nil {
+		return fmt.Errorf("invalid sign_key in identity file: %w", err)
+	}
+	if !e2e.ValidToken(id.PairToken) {
+		return errors.New("invalid pair_token in identity file")
+	}
 	for _, p := range id.Pairs {
 		if !IsDeviceID(p.ID) {
 			return fmt.Errorf("invalid paired device code %q in identity file", p.ID)
@@ -181,29 +272,47 @@ func (id *Identity) Validate() error {
 	return nil
 }
 
-// Load reads the identity from dir.
+// Load reads the identity from dir. An identity from before protocol v2 gets
+// its signing key and pairing token now and is saved with them.
 func Load(dir string) (*Identity, error) {
-	data, err := os.ReadFile(filepath.Join(dir, FileName))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, ErrNotInitialized
-	}
+	id, added, err := read(dir)
 	if err != nil {
 		return nil, err
 	}
-	var id Identity
-	if err := json.Unmarshal(data, &id); err != nil {
-		return nil, fmt.Errorf("read %s: %w", FileName, err)
+	if added {
+		// Under the lock, so two processes loading an old identity at once
+		// end up with the same key
+		return Update(dir, func(*Identity) error { return nil })
 	}
-	if id.Pairs == nil {
-		id.Pairs = []Pair{}
+	return id, nil
+}
+
+// read loads and validates identity.json, generating missing keys in memory.
+func read(dir string) (id *Identity, addedKeys bool, err error) {
+	data, err := os.ReadFile(filepath.Join(dir, FileName))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, ErrNotInitialized
 	}
-	if id.Allow == nil {
-		id.Allow = []string{}
+	if err != nil {
+		return nil, false, err
 	}
-	if err := id.Validate(); err != nil {
-		return nil, err
+	var v Identity
+	if err := json.Unmarshal(data, &v); err != nil {
+		return nil, false, fmt.Errorf("read %s: %w", FileName, err)
 	}
-	return &id, nil
+	if v.Pairs == nil {
+		v.Pairs = []Pair{}
+	}
+	if v.Allow == nil {
+		v.Allow = []string{}
+	}
+	if addedKeys, err = v.EnsureKeys(); err != nil {
+		return nil, false, err
+	}
+	if err := v.Validate(); err != nil {
+		return nil, false, err
+	}
+	return &v, addedKeys, nil
 }
 
 // Save writes the identity to dir atomically. The file holds the device

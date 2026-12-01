@@ -66,12 +66,17 @@ func (p *prompter) decide(ctx context.Context, code, name string) bool {
 	fmt.Fprint(p.e.out, fmt.Sprintf(t("prompt.ask"), name, code))
 	select {
 	case line, ok := <-p.lines:
-		answer := strings.ToLower(strings.TrimSpace(line))
-		return ok && (answer == "y" || answer == "yes" || answer == "s" || answer == "si" || answer == "sí")
+		return ok && isYes(line)
 	case <-ctx.Done():
 		fmt.Fprintln(p.e.out)
 		return false
 	}
+}
+
+// isYes reports whether an answer to a y/N question is a yes (English or Spanish).
+func isYes(line string) bool {
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes" || answer == "s" || answer == "si" || answer == "sí"
 }
 
 // isForeground reports whether this process is the terminal's foreground job.

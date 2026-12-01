@@ -36,23 +36,34 @@ type Msg struct {
 	Name     string          `json:"name,omitempty"`
 	Kind     string          `json:"kind,omitempty"`
 	Online   bool            `json:"online,omitempty"`
-	From     json.RawMessage `json:"from,omitempty"` // {id,name} in pair-*, a code in signal
+	Key      string          `json:"key,omitempty"`   // presence (v2): the device's public key
+	Proof    string          `json:"proof,omitempty"` // pair-request (v2): see e2e.PairProof
+	From     json.RawMessage `json:"from,omitempty"`  // {id,name,kind,key} in pair-*, a code in signal
 	By       string          `json:"by,omitempty"`
 	Data     json.RawMessage `json:"data,omitempty"`
 	Code     string          `json:"code,omitempty"`
 	Message  string          `json:"message,omitempty"`
 }
 
-// Peer returns the sender of a pair-request / pair-accepted / pair-rejected.
+// PeerInfo describes the sender of a pair-request / pair-accepted / pair-rejected.
+type PeerInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Key  string `json:"key"` // v2, "" when the device has none
+}
+
+// PeerInfo returns the sender of a pair-request / pair-accepted / pair-rejected.
+func (m Msg) PeerInfo() PeerInfo {
+	var p PeerInfo
+	_ = json.Unmarshal(m.From, &p)
+	return p
+}
+
+// Peer returns the id and name of the sender of a pair-request / pair-accepted / pair-rejected.
 func (m Msg) Peer() (id, name string) {
-	var p struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	}
-	if json.Unmarshal(m.From, &p) == nil {
-		return p.ID, p.Name
-	}
-	return "", ""
+	p := m.PeerInfo()
+	return p.ID, p.Name
 }
 
 // FromID returns the sender code of a signal message.
@@ -74,6 +85,8 @@ type Client struct {
 	Hello func() (name string, pairedIDs []string)
 	// Kind is the device kind announced on register (laptop, server…); optional.
 	Kind string
+	// Key is the public signing key announced on register (protocol v2); optional.
+	Key string
 	// OnMessage receives every server message, on the read goroutine.
 	OnMessage func(Msg)
 	// OnState is told when the client becomes registered (online) or loses
@@ -203,6 +216,9 @@ func (c *Client) Register(ctx context.Context) error {
 	msg := map[string]any{"type": "register", "secret": c.Secret, "name": name, "pairedIds": ids}
 	if c.Kind != "" {
 		msg["kind"] = c.Kind
+	}
+	if c.Key != "" {
+		msg["key"] = c.Key
 	}
 	return c.Send(ctx, msg)
 }

@@ -69,11 +69,18 @@ const SECRET_RE = /^[0-9a-f]{64}$/;
 // Device kinds a client may announce (shown as an icon by the other devices)
 const KINDS = new Set(['phone', 'tablet', 'laptop', 'desktop', 'server']);
 const ID_RE     = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// v2 end-to-end keys (docs/protocol.md §6): the server only relays them, it is not trusted with them
+const KEY_RE   = /^[A-Za-z0-9_-]{87}$/;
+const PROOF_RE = /^[0-9a-f]{64}$/;
 
 function idFromSecret(secret) {
   const h = crypto.createHash('sha256').update(secret).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
+
+// How a device is described to its peers (`key` only when it registered one)
+const peerInfo = (id, d) => ({ id, name: d.name, kind: d.kind, key: d.key || undefined });
+const card     = (id, d) => ({ deviceId: id, name: d.name, kind: d.kind, key: d.key || undefined });
 
 function isMutualPair(idA, idB) {
   const a = devices.get(idA);
@@ -400,6 +407,7 @@ wss.on('connection', (ws, req) => {
             ws,
             name: 'Dispositivo',
             kind: '',
+            key: '',
             client,
             pairedIds: new Set(),
             pendingFrom: new Set(),
@@ -411,6 +419,7 @@ wss.on('connection', (ws, req) => {
 
         if (msg.name) entry.name = String(msg.name).slice(0, 60);
         if (KINDS.has(msg.kind)) entry.kind = msg.kind;
+        entry.key = typeof msg.key === 'string' && KEY_RE.test(msg.key) ? msg.key : '';
         entry.client = client;
         if (firstRegister) metrics.registered(id, client, entry.kind);
 
@@ -424,8 +433,8 @@ wss.on('connection', (ws, req) => {
 
         // Exchange presence only with devices that also list us as paired
         for (const [pairedId, peer] of mutualPeers(deviceId)) {
-          send(peer.ws, { type: 'presence', deviceId, name: entry.name, kind: entry.kind, online: true });
-          sendSelf({ type: 'presence', deviceId: pairedId, name: peer.name, kind: peer.kind, online: true });
+          send(peer.ws, { type: 'presence', ...card(deviceId, entry), online: true });
+          sendSelf({ type: 'presence', ...card(pairedId, peer), online: true });
         }
 
         touch(entry);
@@ -448,7 +457,8 @@ wss.on('connection', (ws, req) => {
         }
         target.pendingFrom.add(deviceId);
         metrics.pairing('requested');
-        send(target.ws, { type: 'pair-request', from: { id: deviceId, name: me.name, kind: me.kind } });
+        const proof = typeof msg.proof === 'string' && PROOF_RE.test(msg.proof) ? msg.proof : undefined;
+        send(target.ws, { type: 'pair-request', from: peerInfo(deviceId, me), proof });
         break;
       }
 
@@ -468,10 +478,10 @@ wss.on('connection', (ws, req) => {
         target.pairedIds.add(deviceId);
         metrics.pairing('accepted');
 
-        send(target.ws, { type: 'pair-accepted', from: { id: deviceId, name: me.name, kind: me.kind } });
+        send(target.ws, { type: 'pair-accepted', from: peerInfo(deviceId, me) });
         // Mutual presence notification
-        send(target.ws, { type: 'presence', deviceId, name: me.name, kind: me.kind, online: true });
-        sendSelf({ type: 'presence', deviceId: msg.to, name: target.name, kind: target.kind, online: true });
+        send(target.ws, { type: 'presence', ...card(deviceId, me), online: true });
+        sendSelf({ type: 'presence', ...card(msg.to, target), online: true });
         break;
       }
 

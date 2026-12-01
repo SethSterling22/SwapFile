@@ -10,6 +10,7 @@ import (
 	"github.com/pion/webrtc/v4"
 
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/clip"
+	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/identity"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/peer"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/transfer"
 )
@@ -106,6 +107,7 @@ func (n *Node) acceptClip(from string, s peer.Signal) {
 		_ = send(peer.Signal{Type: "abort", TID: s.TID, Reason: abortError})
 		return
 	}
+	n.secure(conn, from)
 	x := &xfer{conn: conn, peerID: from, aborted: make(chan string, 1)}
 	n.track(s.TID, x)
 	watchConnection(conn, x)
@@ -123,6 +125,11 @@ func (n *Node) acceptClip(from string, s peer.Signal) {
 	})
 	if err := conn.Handle(s); err != nil {
 		n.untrack(s.TID)
+		if errors.Is(err, peer.ErrSignature) {
+			n.opts.Log("e2eFailed", n.peerName(from))
+			conn.Abort(abortE2EFailed)
+			return
+		}
 		conn.Abort(abortError)
 		return
 	}
@@ -197,6 +204,9 @@ func (n *Node) clipCall(ctx context.Context, ref string, req clipRequest) (json.
 		return nil, "", errf(CodeNotFound, ref)
 	}
 	pair := *p
+	if pair.KeyState() == identity.KeyChanged {
+		return nil, pair.ID, errf(CodeKeyChanged, pair.Name)
+	}
 	if err := n.WaitOnline(ctx); err != nil {
 		return nil, pair.ID, err
 	}
@@ -211,6 +221,7 @@ func (n *Node) clipCall(ctx context.Context, ref string, req clipRequest) (json.
 	if err != nil {
 		return nil, pair.ID, err
 	}
+	n.secure(conn, pair.ID)
 	conn.Kind = "clip"
 	x := &xfer{conn: conn, peerID: pair.ID, aborted: make(chan string, 1)}
 	n.track(tid, x)

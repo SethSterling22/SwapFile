@@ -38,8 +38,11 @@ func NormalizeServer(raw string) (string, error) {
 }
 
 // PairLink is the web link that opens the app and asks to pair with this node,
-// the same one the browser client puts in its QR code.
-func PairLink(server, deviceID, name string) string {
+// the same one the browser client puts in its QR code. With a key fingerprint
+// and pairing token (protocol v2) it ends in #k=<fingerprint>&t=<token>: the
+// fragment never reaches the server, and lets the device that opens the link
+// check this node's key and prove it got the link (docs/protocol.md §6).
+func PairLink(server, deviceID, name, fingerprint, token string) string {
 	u, err := url.Parse(server)
 	if err != nil {
 		return ""
@@ -54,5 +57,8 @@ func PairLink(server, deviceID, name string) string {
 	q.Set("pair", deviceID)
 	q.Set("pname", name)
 	u.RawQuery = q.Encode()
+	if fingerprint != "" && token != "" {
+		u.Fragment = "k=" + fingerprint + "&t=" + token
+	}
 	return u.String()
 }

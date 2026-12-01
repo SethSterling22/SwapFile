@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/e2e"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/identity"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/node"
 )
@@ -73,10 +74,11 @@ func runSync(e *env, args []string) error {
 	if fs.NArg() != 1 {
 		return &errUsage{cmd: "sync", msg: t("err.args")}
 	}
-	code := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
-	if !identity.IsDeviceID(code) {
-		return fmt.Errorf(t("err.badCode"), fs.Arg(0))
+	target, err := parseTarget(fs.Arg(0))
+	if err != nil {
+		return err
 	}
+	code := target.Code
 	id, err := loadIdentity(e)
 	if err != nil {
 		return err
@@ -93,7 +95,7 @@ func runSync(e *env, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), node.SyncTimeout+10*time.Second)
 	defer cancel()
 	var name string
-	if resp, err := control(ctx, id, node.Request{Cmd: "sync", Arg: code}); err == nil {
+	if resp, err := control(ctx, id, node.Request{Cmd: "sync", Arg: code, Fingerprint: target.Fingerprint, Token: target.Token}); err == nil {
 		name, err = resp.Name, resp.AsError()
 		if err != nil {
 			return nodeErr(err, id)
@@ -105,7 +107,7 @@ func runSync(e *env, args []string) error {
 			}
 			sctx, scancel := context.WithTimeout(ctx, node.SyncTimeout)
 			defer scancel()
-			name, err = n.Sync(sctx, code)
+			name, err = n.SyncTarget(sctx, target)
 			return err
 		})
 		if err != nil {
@@ -113,7 +115,37 @@ func runSync(e *env, args []string) error {
 		}
 	}
 	fmt.Fprintln(e.out, fmt.Sprintf(t("sync.paired"), name, code))
+	if p := pairState(e, code); p != nil {
+		fmt.Fprintln(e.out, "  "+t("sync.e2e."+p.KeyState()))
+	}
 	return nil
+}
+
+// parseTarget reads the argument of sync and allow: a device code, or a
+// pairing link (…/?pair=<code>…#k=<fingerprint>&t=<token>) that also lets
+// sync check the other device's key.
+func parseTarget(arg string) (node.PairTarget, error) {
+	if code := strings.ToLower(strings.TrimSpace(arg)); identity.IsDeviceID(code) {
+		return node.PairTarget{Code: code}, nil
+	}
+	if !strings.Contains(arg, "://") {
+		return node.PairTarget{}, fmt.Errorf(t("err.badTarget"), arg)
+	}
+	l, err := e2e.ParseLink(arg, identity.IsDeviceID)
+	if err != nil {
+		return node.PairTarget{}, fmt.Errorf(t("err.badLink"), err)
+	}
+	return node.PairTarget{Code: l.Code, Fingerprint: l.Fingerprint, Token: l.Token}, nil
+}
+
+// pairState re-reads identity.json (a running node or this command's own node
+// wrote the new pair) and returns the pair, or nil.
+func pairState(e *env, code string) *identity.Pair {
+	id, err := identity.Load(e.dir)
+	if err != nil {
+		return nil
+	}
+	return id.GetPair(code)
 }
 
 func runPeers(e *env, args []string) error {
@@ -152,7 +184,7 @@ func runPeers(e *env, args []string) error {
 		fmt.Fprintln(e.errOut, fmt.Sprintf(t("peers.unreachable"), id.Server))
 		peers := make([]node.Peer, 0, len(id.Pairs))
 		for _, p := range id.Pairs {
-			peers = append(peers, node.Peer{ID: p.ID, Name: p.Name})
+			peers = append(peers, node.Peer{ID: p.ID, Name: p.Name, Kind: p.Kind, E2E: p.KeyState()})
 		}
 		printPeerTable(e, s, peers, false)
 		return nil

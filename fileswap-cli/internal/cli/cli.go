@@ -33,6 +33,8 @@ type env struct {
 	version string
 	out     io.Writer
 	errOut  io.Writer
+	in      io.Reader // answers to questions (stdin)
+	tty     bool      // whether in is a terminal: otherwise nothing is asked
 }
 
 type command struct {
@@ -43,6 +45,7 @@ var commands = map[string]command{
 	"init":    {runInit},
 	"id":      {runID},
 	"peers":   {runPeers},
+	"verify":  {runVerify},
 	"allow":   {runAllow},
 	"sync":    {runSync},
 	"tfr":     {runTfr},
@@ -74,7 +77,7 @@ func Run(args []string, version string, out, errOut io.Writer) int {
 }
 
 func runCommand(args []string, version string, out, errOut io.Writer) int {
-	e := &env{version: version, out: out, errOut: errOut}
+	e := &env{version: version, out: out, errOut: errOut, in: os.Stdin, tty: isTerminal(os.Stdin)}
 
 	// Global options come before the command.
 	for len(args) > 0 && strings.HasPrefix(args[0], "--config") {

@@ -43,22 +43,24 @@ Usage:
 Commands:
   init     --name <name> [--server <url>] [--dir <path>]
                                              Create this node's identity
-  id       [--qr]                            Show this node's name, code and pairing link (--qr: as a QR code)
-  sync     <code>                            Pair with a device (it must accept)    (alias: -sync)
-  peers                                      List paired devices and who is online
+  id       [--qr]                            Show this node's name, code, key fingerprint and pairing link (--qr: as a QR code)
+  sync     <code|link>                       Pair with a device (it must accept)    (alias: -sync)
+  peers                                      List paired devices, who is online and whether their key is verified
+  verify   <node>                            Compare the safety code with a paired device and mark it verified
   unpair   <node>                            Remove a paired device on both sides
   start    [-f] [--dir <path>]               Go online in the background to receive files (-f: foreground)
   status                                     Show whether it is online, and the paired devices
   stop                                       Go offline
   service  install|remove                    Run it as a systemd user service (starts at login/boot)
   clip     add|ls|get|rm                     Clipboard: texts and files paired devices can see and take
-  allow    <code>                            Accept pairing from this device without asking
+  allow    <code|link>                       Accept pairing from this device without asking
   tfr      <node> <path>...                  Send files or folders to a paired device (several → one ZIP) (alias: -tfr, send)
   version                                    Print the version
   help     [command]                         Show this help, or a command's help    (alias: --help, -h)
 
 <node> is a device code, a unique prefix of it, or the device's name.
 <code> is the full device code (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).
+<link> is a pairing link (` + "`fileswap id`" + ` shows this node's): it also lets sync check the other device's key.
 ` + "`fileswap listen`" + ` is ` + "`fileswap start -f`" + `.
 
 Received files go to the swap folder: --dir, else the one set with
@@ -73,9 +75,10 @@ Options:
 		"help.init": `Usage: fileswap init --name <name> [--server <url>] [--dir <path>] [--kind <kind>] [--force]
 
 Creates this node's identity: a private secret stored in the config directory
-and the public device code derived from it. Running init again keeps the code
-and only updates the name or server; --force creates a new code (paired devices
-will have to pair again).
+and the public device code derived from it, plus the signing key and pairing
+token for end-to-end checks. Running init again keeps the code and only updates
+the name or server; --force creates a new code and new keys (paired devices will
+have to pair again).
 
   --name     Device name shown to other devices (required the first time)
   --server   FileSwap server, e.g. ws://192.168.1.10:7341 or https://fileswap.example.com
@@ -84,13 +87,33 @@ will have to pair again).
   --kind     How other devices see it: server (default), desktop, laptop, phone, tablet
   --force    Replace the identity with a new one
 `,
-		"help.id":    "Usage: fileswap id [--qr]\n\nShows this node's name, device code, server, swap folder and the link that\npairs a browser with it.\n\n  --qr   Also draw the pairing link as a QR code: scan it with a phone to open\n         FileSwap and pair (the node must be online: fileswap start).\n",
-		"help.peers": "Usage: fileswap peers\n\nLists the paired devices and whether each one is online now.\n",
-		"help.sync": `Usage: fileswap sync <code>
+		"help.id":    "Usage: fileswap id [--qr]\n\nShows this node's name, device code, server, swap folder, the fingerprint of its\nkey and the link that pairs a browser or another node with it. The link ends in\n#k=<fingerprint>&t=<token>: whoever opens it can check this node's key and\nprove it got the link, so the pairing arrives verified. Keep the link to\nyourself: the token is what proves that.\n\n  --qr   Also draw the pairing link as a QR code: scan it with a phone to open\n         FileSwap and pair (the node must be online: fileswap start).\n",
+		"help.peers": "Usage: fileswap peers\n\nLists the paired devices, whether each one is online now and the state of its\nend-to-end key: verified (checked through a pairing link or the safety code),\nunverified (pinned on first use: compare it with `fileswap verify`), not E2E\n(no key: an older version, or a browser without HTTPS) or key changed (blocked\nuntil you check it with `fileswap verify`).\n",
+		"help.verify": `Usage: fileswap verify <node>
+
+Shows the safety code of this node's key and <node>'s: twelve digits that are
+the same on both devices. Compare it with the code the other device shows; if
+they match, answer y and the pairing is marked verified, which proves nobody
+sits between the two of you (the server cannot forge keys, but it could swap
+them while you pair by typing a code).
+
+If the key of a paired device changed (it was reset or reinstalled — or someone
+is in the middle), nothing is sent to or taken from it until you check the code
+of its new key here: answering y accepts it. Otherwise unpair it.
+
+<node> is a device code, a unique prefix of it, or the device's name.
+`,
+		"help.sync": `Usage: fileswap sync <code|link>
 
 Sends a pairing request to the device with that code and waits (up to 2 min)
 until it is accepted there. The other device must be online: a browser with
 FileSwap open, or a node running ` + "`fileswap start`" + `.
+
+With a pairing link (the one ` + "`fileswap id`" + ` or the web app shows, quoted in the
+shell because of the & and #) the request proves you have the link, and the
+device that accepts must present the key named in it, else nothing is paired:
+the pairing is verified from the start. With a typed code the key it presents
+is pinned unverified: compare it with ` + "`fileswap verify`" + `.
 `,
 		"help.tfr": `Usage: fileswap tfr <node> <path>...
 
@@ -188,7 +211,7 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"service.removed":       "The FileSwap service is stopped and removed.",
 		"help.status":           "Usage: fileswap status\n\nShows whether this node is online (started with `fileswap start`), its device\ncode, server, swap folder and a table of the paired devices.\nExits with code 3 when it is not running.\n",
 		"help.stop":             "Usage: fileswap stop\n\nTakes this node offline (started with `start` in the background or the foreground).\n",
-		"help.allow":            "Usage: fileswap allow <code>\n\nPairing requests from this device code will be accepted without asking (also by `fileswap start` in the background).\n",
+		"help.allow":            "Usage: fileswap allow <code|link>\n\nPairing requests from this device code will be accepted without asking (also by `fileswap start` in the background).\nA pairing link works too: only its device code is used.\n",
 		"help.unpair":           "Usage: fileswap unpair <node>\n\nRemoves a paired device on both sides. If the server cannot be reached,\nit is removed here only.\n",
 		"help.version":          "Usage: fileswap version\n",
 		"help.help":             "Usage: fileswap help [command]\n",
@@ -197,6 +220,8 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"err.notInit":        "this node has no identity yet; run: fileswap init --name <name>",
 		"err.nameRequired":   "--name is required the first time",
 		"err.badCode":        "%q is not a valid device code (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)",
+		"err.badTarget":      "%q is not a valid device code (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) or pairing link",
+		"err.badLink":        "invalid pairing link: %v",
 		"err.badServer":      "invalid server URL %q",
 		"err.badKind":        "unknown kind %q (one of: %s)",
 		"err.args":           "wrong arguments",
@@ -215,10 +240,13 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"nerr.RATE_LIMITED":      "too many messages; wait a minute and try again",
 		"nerr.NOT_REGISTERED":    "not registered with the server yet; try again",
 		"nerr.INTERNAL":          "internal error: %s",
+		"nerr.KEY_MISMATCH":      "the key of %s is not the one in the pairing link, so it was not paired (the server or someone else may be in the middle)",
+		"nerr.KEY_CHANGED":       "the end-to-end key of %s changed, so nothing is exchanged with it until you check it: fileswap verify <device> (or unpair it)",
+		"nerr.E2E_FAILED":        "the other device could not be verified (its signature is missing or wrong, or its key changed); nothing was sent. Check it with `fileswap verify <device>`",
 
 		"init.created":      "Identity created.",
 		"init.updated":      "Identity updated (device code unchanged).",
-		"init.phi":          "Note: do not use FileSwap for patient or medical data (PHI) — transfers are not end-to-end encrypted yet.",
+		"init.phi":          "Note: do not use FileSwap for patient or medical data (PHI) — it is early software and has not been reviewed for that.",
 		"peers.none":        "None yet. Pair one with `fileswap sync <code>`, or with `fileswap start -f` and the web app.",
 		"peers.unreachable": "Cannot reach %s; showing the saved list without online status.",
 		"ui.code":           "Device code — type it in the web app to pair",
@@ -226,6 +254,7 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"ui.server":         "Server",
 		"ui.folder":         "Folder",
 		"ui.link":           "Link",
+		"ui.fingerprint":    "Key",
 		"ui.config":         "Config",
 		"ui.log":            "Log",
 		"ui.running":        "Running",
@@ -234,6 +263,11 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"ui.col.status":     "STATUS",
 		"ui.col.name":       "NAME",
 		"ui.col.code":       "CODE",
+		"ui.col.e2e":        "E2E",
+		"ui.e2e.verified":   "verified",
+		"ui.e2e.unverified": "unverified",
+		"ui.e2e.changed":    "key changed",
+		"ui.e2e.none":       "not E2E",
 		"ui.online":         "online",
 		"ui.offline":        "offline",
 		"ui.connecting":     "connecting",
@@ -254,10 +288,14 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"allow.added":  "Pairing requests from %s will be accepted automatically.",
 		"allow.exists": "%s is already allowed.",
 
-		"sync.sent":        "Pairing request sent to %s — accept it on the other device (waiting up to 2 min)…",
-		"sync.paired":      "Paired with %s (%s).",
-		"unpair.done":      "Unpaired %s.",
-		"unpair.localOnly": "Removed %s here; the server could not be reached, so the other device still lists this node.",
+		"sync.sent":           "Pairing request sent to %s — accept it on the other device (waiting up to 2 min)…",
+		"sync.paired":         "Paired with %s (%s).",
+		"sync.e2e.verified":   "Key verified: it matches the pairing link.",
+		"sync.e2e.unverified": "Key pinned but not verified: compare the safety codes with `fileswap verify`.",
+		"sync.e2e.none":       "That device has no key, so this pairing is not end-to-end authenticated.",
+		"sync.e2e.changed":    "That device's key changed: check it with `fileswap verify`.",
+		"unpair.done":         "Unpaired %s.",
+		"unpair.localOnly":    "Removed %s here; the server could not be reached, so the other device still lists this node.",
 
 		"prompt.ask":        "  Pair with %s (%s)? [y/N] ",
 		"prompt.background": "running in the background, so it cannot ask: bring it back with `fg`, or run `fileswap allow <code>` and retry.",
@@ -301,6 +339,26 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"abort.BUSY":           "too many transfers at once",
 		"abort.NOT_RECEIVING":  "it is not receiving files; run `fileswap start` there",
 		"abort.ERROR":          "error",
+		"abort.E2E_FAILED":     "its signature could not be verified (end-to-end check failed)",
+
+		"verify.title":       "Safety code with %s",
+		"verify.titleNew":    "New safety code with %s — its key changed",
+		"verify.compare":     "Compare it with the code %s shows for this device (same 12 digits).",
+		"verify.ask":         "Does it match? [y/N]",
+		"verify.askNew":      "Does it match? Answering y accepts the new key. [y/N]",
+		"verify.done":        "Verified: transfers with %s are authenticated end to end.",
+		"verify.accepted":    "Accepted and verified: the new key of %s is pinned.",
+		"verify.no":          "Nothing changed. If the codes differ, someone may be in the middle: `fileswap unpair` the device.",
+		"verify.already":     "Already verified.",
+		"verify.noKey":       "%s has no end-to-end key (an older version, or a browser without HTTPS), so there is nothing to verify.",
+		"verify.keyGone":     "%s no longer presents a key, so there is no new key to accept: unpair it with `fileswap unpair` and pair again.",
+		"verify.notTerminal": "Not a terminal, so nothing was changed. Run `fileswap verify %s` in a terminal to confirm the code.",
+		"verify.stale":       "the key changed while you were checking it; run `fileswap verify` again",
+
+		"log.keyChanged": "The key of %s changed: nothing is exchanged with it until you check it with `fileswap verify`",
+		"log.e2eFailed":  "Refused a connection with %s: its signature is missing or wrong",
+		"log.e2eRefused": "Refused a connection from %s: its key changed (`fileswap verify`)",
+		"log.proofBad":   "The pairing proof from %s did not match this node's link: its key is not verified",
 
 		"log.receiving":         "Receiving %s (%s) from %s…",
 		"log.receivingZip":      "Receiving %s (%d files, ~%s) from %s…",
@@ -326,22 +384,24 @@ Uso:
 Comandos:
   init     --name <nombre> [--server <url>] [--dir <ruta>]
                                              Crea la identidad de este nodo
-  id       [--qr]                            Muestra el nombre, el código y el enlace de vinculación (--qr: como QR)
-  sync     <código>                          Se vincula con un dispositivo (debe aceptar)       (alias: -sync)
-  peers                                      Lista los dispositivos vinculados y quién está en línea
+  id       [--qr]                            Muestra el nombre, el código, la huella de la clave y el enlace de vinculación (--qr: como QR)
+  sync     <código|enlace>                   Se vincula con un dispositivo (debe aceptar)       (alias: -sync)
+  peers                                      Lista los dispositivos vinculados, quién está en línea y si su clave está verificada
+  verify   <nodo>                            Compara el código de seguridad con un dispositivo vinculado y lo marca como verificado
   unpair   <nodo>                            Desvincula un dispositivo en ambos lados
   start    [-f] [--dir <ruta>]               Se pone en línea en segundo plano para recibir archivos (-f: primer plano)
   status                                     Indica si está en línea y muestra los dispositivos vinculados
   stop                                       Se desconecta
   service  install|remove                    Lo instala como servicio de usuario de systemd (arranca al iniciar)
   clip     add|ls|get|rm                     Clipboard: textos y archivos que los vinculados pueden ver y tomar
-  allow    <código>                          Acepta la vinculación de ese dispositivo sin preguntar
+  allow    <código|enlace>                   Acepta la vinculación de ese dispositivo sin preguntar
   tfr      <nodo> <ruta>...                  Envía archivos o carpetas a un dispositivo vinculado (varios → un ZIP) (alias: -tfr, send)
   version                                    Muestra la versión
   help     [comando]                         Muestra esta ayuda, o la de un comando             (alias: --help, -h)
 
 <nodo> es un código de dispositivo, un prefijo único de él, o el nombre del dispositivo.
 <código> es el código completo del dispositivo (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).
+<enlace> es un enlace de vinculación (` + "`fileswap id`" + ` muestra el de este nodo): con él sync también comprueba la clave del otro dispositivo.
 ` + "`fileswap listen`" + ` equivale a ` + "`fileswap start -f`" + `.
 
 Los archivos recibidos van a la carpeta de swap: --dir, si no la fijada con
@@ -356,9 +416,11 @@ Opciones:
 		"help.init": `Uso: fileswap init --name <nombre> [--server <url>] [--dir <ruta>] [--kind <tipo>] [--force]
 
 Crea la identidad de este nodo: un secreto privado guardado en el directorio de
-configuración y el código público que se deriva de él. Si vuelves a ejecutar
-init, el código se mantiene y solo cambian el nombre o el servidor; --force crea
-un código nuevo (los dispositivos vinculados tendrán que vincularse de nuevo).
+configuración y el código público que se deriva de él, más la clave de firma y
+el token de vinculación para las comprobaciones de extremo a extremo. Si vuelves
+a ejecutar init, el código se mantiene y solo cambian el nombre o el servidor;
+--force crea un código y claves nuevos (los dispositivos vinculados tendrán que
+vincularse de nuevo).
 
   --name     Nombre que verán los otros dispositivos (obligatorio la primera vez)
   --server   Servidor FileSwap, p. ej. ws://192.168.1.10:7341 o https://fileswap.ejemplo.com
@@ -367,13 +429,33 @@ un código nuevo (los dispositivos vinculados tendrán que vincularse de nuevo).
   --kind     Cómo lo ven los otros dispositivos: server (por defecto), desktop, laptop, phone, tablet
   --force    Reemplaza la identidad por una nueva
 `,
-		"help.id":    "Uso: fileswap id [--qr]\n\nMuestra el nombre, el código del dispositivo, el servidor, la carpeta de swap\ny el enlace para vincular un navegador.\n\n  --qr   Dibuja además el enlace como código QR: escanéalo con el móvil para abrir\n         FileSwap y vincularte (el nodo debe estar en línea: fileswap start).\n",
-		"help.peers": "Uso: fileswap peers\n\nLista los dispositivos vinculados y si cada uno está en línea ahora.\n",
-		"help.sync": `Uso: fileswap sync <código>
+		"help.id":    "Uso: fileswap id [--qr]\n\nMuestra el nombre, el código del dispositivo, el servidor, la carpeta de swap, la\nhuella de su clave y el enlace para vincular un navegador u otro nodo. El enlace\ntermina en #k=<huella>&t=<token>: quien lo abre puede comprobar la clave de este\nnodo y demostrar que tiene el enlace, así que la vinculación llega verificada.\nNo compartas el enlace con cualquiera: el token es lo que lo demuestra.\n\n  --qr   Dibuja además el enlace como código QR: escanéalo con el móvil para abrir\n         FileSwap y vincularte (el nodo debe estar en línea: fileswap start).\n",
+		"help.peers": "Uso: fileswap peers\n\nLista los dispositivos vinculados, si cada uno está en línea ahora y el estado de\nsu clave de extremo a extremo: verificado (comprobada con un enlace de\nvinculación o el código de seguridad), sin verificar (fijada la primera vez:\ncompárala con `fileswap verify`), sin E2E (sin clave: una versión antigua, o un\nnavegador sin HTTPS) o clave cambiada (bloqueado hasta que lo compruebes con\n`fileswap verify`).\n",
+		"help.verify": `Uso: fileswap verify <nodo>
+
+Muestra el código de seguridad de la clave de este nodo y la de <nodo>: doce
+dígitos iguales en ambos dispositivos. Compáralo con el que muestra el otro
+dispositivo; si coinciden, responde s y la vinculación queda verificada, lo que
+demuestra que nadie se interpone entre ustedes (el servidor no puede falsificar
+claves, pero podría cambiarlas mientras vinculas escribiendo un código).
+
+Si cambió la clave de un dispositivo vinculado (lo reinició o reinstaló —o
+alguien se interpone—), no se le envía ni se le toma nada hasta que compruebes
+aquí el código de su clave nueva: responder s la acepta. Si no, desvincúlalo.
+
+<nodo> es un código de dispositivo, un prefijo único de él, o el nombre del dispositivo.
+`,
+		"help.sync": `Uso: fileswap sync <código|enlace>
 
 Envía una solicitud de vinculación al dispositivo con ese código y espera (hasta
 2 min) a que la acepten allí. El otro dispositivo debe estar en línea: un
 navegador con FileSwap abierto, o un nodo con ` + "`fileswap start`" + `.
+
+Con un enlace de vinculación (el que muestra ` + "`fileswap id`" + ` o la app web, entre
+comillas en la terminal por el & y el #) la solicitud demuestra que tienes el
+enlace, y el dispositivo que acepta debe presentar la clave que el enlace nombra,
+si no, no se vincula nada: la vinculación nace verificada. Con un código escrito
+la clave que presente se fija sin verificar: compárala con ` + "`fileswap verify`" + `.
 `,
 		"help.tfr": `Uso: fileswap tfr <nodo> <ruta>...
 
@@ -473,7 +555,7 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"service.removed":       "El servicio de FileSwap está detenido y eliminado.",
 		"help.status":           "Uso: fileswap status\n\nIndica si este nodo está en línea (iniciado con `fileswap start`), su código,\nservidor, carpeta de swap y una tabla con los dispositivos vinculados.\nTermina con código 3 si no está corriendo.\n",
 		"help.stop":             "Uso: fileswap stop\n\nDesconecta este nodo (iniciado con `start`, en segundo o primer plano).\n",
-		"help.allow":            "Uso: fileswap allow <código>\n\nLas solicitudes de vinculación de ese código se aceptarán sin preguntar (también con `fileswap start` en segundo plano).\n",
+		"help.allow":            "Uso: fileswap allow <código|enlace>\n\nLas solicitudes de vinculación de ese código se aceptarán sin preguntar (también con `fileswap start` en segundo plano).\nTambién sirve un enlace de vinculación: solo se usa su código de dispositivo.\n",
 		"help.unpair":           "Uso: fileswap unpair <nodo>\n\nDesvincula un dispositivo en ambos lados. Si no se puede llegar al servidor,\nse elimina solo aquí.\n",
 		"help.version":          "Uso: fileswap version\n",
 		"help.help":             "Uso: fileswap help [comando]\n",
@@ -482,6 +564,8 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"err.notInit":        "este nodo aún no tiene identidad; ejecuta: fileswap init --name <nombre>",
 		"err.nameRequired":   "--name es obligatorio la primera vez",
 		"err.badCode":        "%q no es un código de dispositivo válido (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)",
+		"err.badTarget":      "%q no es un código de dispositivo válido (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) ni un enlace de vinculación",
+		"err.badLink":        "enlace de vinculación no válido: %v",
 		"err.badServer":      "URL de servidor no válida %q",
 		"err.badKind":        "tipo %q desconocido (uno de: %s)",
 		"err.args":           "argumentos incorrectos",
@@ -500,10 +584,13 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"nerr.RATE_LIMITED":      "demasiados mensajes; espera un minuto y vuelve a intentarlo",
 		"nerr.NOT_REGISTERED":    "aún no registrado en el servidor; vuelve a intentarlo",
 		"nerr.INTERNAL":          "error interno: %s",
+		"nerr.KEY_MISMATCH":      "la clave de %s no es la del enlace de vinculación, así que no se vinculó (el servidor u otra persona podría estar en medio)",
+		"nerr.KEY_CHANGED":       "cambió la clave de extremo a extremo de %s, así que no se intercambia nada con él hasta que lo compruebes: fileswap verify <dispositivo> (o desvincúlalo)",
+		"nerr.E2E_FAILED":        "no se pudo verificar al otro dispositivo (falta su firma o es incorrecta, o cambió su clave); no se envió nada. Compruébalo con `fileswap verify <dispositivo>`",
 
 		"init.created":      "Identidad creada.",
 		"init.updated":      "Identidad actualizada (el código no cambia).",
-		"init.phi":          "Aviso: no uses FileSwap con datos de pacientes ni información médica (PHI); las transferencias aún no tienen cifrado de extremo a extremo.",
+		"init.phi":          "Aviso: no uses FileSwap con datos de pacientes ni información médica (PHI); es software en desarrollo y no se ha revisado para eso.",
 		"peers.none":        "Ninguno todavía. Vincula uno con `fileswap sync <código>`, o con `fileswap start -f` y la app web.",
 		"peers.unreachable": "No se puede llegar a %s; se muestra la lista guardada sin estado en línea.",
 		"ui.code":           "Código del dispositivo — escríbelo en la app web para vincular",
@@ -511,6 +598,7 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"ui.server":         "Servidor",
 		"ui.folder":         "Carpeta",
 		"ui.link":           "Enlace",
+		"ui.fingerprint":    "Clave",
 		"ui.config":         "Config",
 		"ui.log":            "Registro",
 		"ui.running":        "Activo",
@@ -519,6 +607,11 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"ui.col.status":     "ESTADO",
 		"ui.col.name":       "NOMBRE",
 		"ui.col.code":       "CÓDIGO",
+		"ui.col.e2e":        "E2E",
+		"ui.e2e.verified":   "verificado",
+		"ui.e2e.unverified": "sin verificar",
+		"ui.e2e.changed":    "clave cambiada",
+		"ui.e2e.none":       "sin E2E",
 		"ui.online":         "en línea",
 		"ui.offline":        "sin conexión",
 		"ui.connecting":     "conectando",
@@ -539,10 +632,14 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"allow.added":  "Las solicitudes de vinculación de %s se aceptarán automáticamente.",
 		"allow.exists": "%s ya estaba permitido.",
 
-		"sync.sent":        "Solicitud enviada a %s; acéptala en el otro dispositivo (esperando hasta 2 min)…",
-		"sync.paired":      "Vinculado con %s (%s).",
-		"unpair.done":      "%s desvinculado.",
-		"unpair.localOnly": "%s eliminado aquí; no se pudo llegar al servidor, así que el otro dispositivo todavía tiene este nodo en su lista.",
+		"sync.sent":           "Solicitud enviada a %s; acéptala en el otro dispositivo (esperando hasta 2 min)…",
+		"sync.paired":         "Vinculado con %s (%s).",
+		"sync.e2e.verified":   "Clave verificada: coincide con el enlace de vinculación.",
+		"sync.e2e.unverified": "Clave fijada pero sin verificar: compara los códigos de seguridad con `fileswap verify`.",
+		"sync.e2e.none":       "Ese dispositivo no tiene clave, así que esta vinculación no está autenticada de extremo a extremo.",
+		"sync.e2e.changed":    "La clave de ese dispositivo cambió: compruébala con `fileswap verify`.",
+		"unpair.done":         "%s desvinculado.",
+		"unpair.localOnly":    "%s eliminado aquí; no se pudo llegar al servidor, así que el otro dispositivo todavía tiene este nodo en su lista.",
 
 		"prompt.ask":        "  ¿Vincular con %s (%s)? [s/N] ",
 		"prompt.background": "está en segundo plano y no puede preguntar: tráelo con `fg`, o ejecuta `fileswap allow <código>` y vuelve a intentarlo.",
@@ -586,6 +683,26 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"abort.BUSY":           "demasiadas transferencias a la vez",
 		"abort.NOT_RECEIVING":  "no está recibiendo archivos; ejecuta `fileswap start` allí",
 		"abort.ERROR":          "error",
+		"abort.E2E_FAILED":     "no se pudo verificar su firma (falló la comprobación de extremo a extremo)",
+
+		"verify.title":       "Código de seguridad con %s",
+		"verify.titleNew":    "Código de seguridad nuevo con %s — cambió su clave",
+		"verify.compare":     "Compáralo con el código que %s muestra para este dispositivo (los mismos 12 dígitos).",
+		"verify.ask":         "¿Coincide? [s/N]",
+		"verify.askNew":      "¿Coincide? Responder s acepta la clave nueva. [s/N]",
+		"verify.done":        "Verificado: las transferencias con %s están autenticadas de extremo a extremo.",
+		"verify.accepted":    "Aceptada y verificada: se fijó la clave nueva de %s.",
+		"verify.no":          "No se cambió nada. Si los códigos difieren, alguien podría estar en medio: desvincula el dispositivo con `fileswap unpair`.",
+		"verify.already":     "Ya está verificado.",
+		"verify.noKey":       "%s no tiene clave de extremo a extremo (una versión antigua, o un navegador sin HTTPS), así que no hay nada que verificar.",
+		"verify.keyGone":     "%s ya no presenta ninguna clave, así que no hay una clave nueva que aceptar: desvincúlalo con `fileswap unpair` y vuelve a vincular.",
+		"verify.notTerminal": "No es una terminal, así que no se cambió nada. Ejecuta `fileswap verify %s` en una terminal para confirmar el código.",
+		"verify.stale":       "la clave cambió mientras la comprobabas; ejecuta `fileswap verify` de nuevo",
+
+		"log.keyChanged": "Cambió la clave de %s: no se intercambia nada con él hasta que lo compruebes con `fileswap verify`",
+		"log.e2eFailed":  "Conexión con %s rechazada: falta su firma o es incorrecta",
+		"log.e2eRefused": "Conexión de %s rechazada: cambió su clave (`fileswap verify`)",
+		"log.proofBad":   "La prueba de vinculación de %s no coincide con el enlace de este nodo: su clave no está verificada",
 
 		"log.receiving":         "Recibiendo %s (%s) de %s…",
 		"log.receivingZip":      "Recibiendo %s (%d archivos, ~%s) de %s…",

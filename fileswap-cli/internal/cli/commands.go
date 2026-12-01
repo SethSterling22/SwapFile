@@ -114,8 +114,8 @@ func runID(e *env, args []string) error {
 	}
 	printID(e, id, true)
 	if *showQR {
-		link := PairLink(id.Server, id.ID(), id.Name)
-		lines, err := qrLines(link)
+		lines, err := qrLines(idLink(id))
+
 		if err != nil {
 			return err
 		}
@@ -141,13 +141,21 @@ func printID(e *env, id *identity.Identity, withConfig bool) {
 	if dir, err := id.Inbox(); err == nil {
 		rows = append(rows, [2]string{t("ui.folder"), short(dir)})
 	}
-	if link := PairLink(id.Server, id.ID(), id.Name); link != "" {
+	if link := idLink(id); link != "" {
 		rows = append(rows, [2]string{t("ui.link"), link})
+	}
+	if fp := id.Fingerprint(); fp != "" {
+		rows = append(rows, [2]string{t("ui.fingerprint"), fp})
 	}
 	if withConfig {
 		rows = append(rows, [2]string{t("ui.config"), short(e.dir)})
 	}
 	printRows(e, rows)
+}
+
+// idLink is this node's pairing link, with its key fingerprint and pairing token.
+func idLink(id *identity.Identity) string {
+	return PairLink(id.Server, id.ID(), id.Name, id.Fingerprint(), id.PairToken)
 }
 
 // resolveDir makes a swap folder path absolute, expanding a leading ~.
@@ -184,10 +192,11 @@ func runAllow(e *env, args []string) error {
 	if fs.NArg() != 1 {
 		return &errUsage{cmd: "allow", msg: t("err.args")}
 	}
-	code := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
-	if !identity.IsDeviceID(code) {
-		return fmt.Errorf(t("err.badCode"), fs.Arg(0))
+	target, err := parseTarget(fs.Arg(0))
+	if err != nil {
+		return err
 	}
+	code := target.Code
 	if _, err := loadIdentity(e); err != nil {
 		return err
 	}

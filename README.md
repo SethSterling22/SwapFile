@@ -290,6 +290,7 @@ Every page is served with a Content-Security-Policy (inline scripts allowed only
 | Threat | Mitigation |
 |---|---|
 | Server reads file content | Impossible — max message size is 16 KB (SDP/ICE only). Any larger message is rejected. |
+| Server in the middle of a transfer | End-to-end encryption ([protocol §6](docs/protocol.md#6-end-to-end-encryption-v2)): each device signs its SDP — which carries the DTLS fingerprint — with an ECDSA P-256 key that never leaves it, and its peers check it against the key pinned when pairing. The pairing link and QR carry the key's fingerprint and a pairing token after `#`, which browsers never send to the server, so pairing through them is verified both ways; otherwise a 12-digit safety code can be compared. A key that changes blocks transfers until the user accepts it. |
 | Unauthorized signal relay | Server only forwards signals between devices that list each other as paired. `pair-accept` is only honored as the answer to a real `pair-request`. The receiver also ignores signals from unknown devices. |
 | QR link interception | The attacker needs the target device to be online and accept the pairing request. |
 | Impersonation / session hijack | Each device keeps a random 256-bit `deviceSecret` in `localStorage`; the public `deviceId` (shown in the QR) is `SHA-256(secret)`. Knowing a `deviceId` is not enough to register as it. A newer connection with the same secret replaces the old one (close code `4001`). |
@@ -297,13 +298,13 @@ Every page is served with a Content-Security-Policy (inline scripts allowed only
 | Usage statistics | Only aggregate counters with fixed labels: no device codes, names, IPs or file data. Distinct devices per day/week are counted with a salt thrown away when the period ends. A test fails if a device code, name or IP shows up in `/metrics`. |
 | Server-side data leakage | No database, no logs of content or file metadata. Server only knows device names and pairing relationships. |
 
-> **Note:** In-transit encryption is provided by WebRTC's mandatory DTLS layer. End-to-end application-layer encryption (ECDH + AES-GCM via Web Crypto API) is planned for v1.1.
+> **Note:** Files and clipboard items are encrypted by WebRTC's DTLS layer, and end-to-end authentication makes that DTLS session only readable by the two devices. Devices without a key (older versions, and browsers on plain HTTP, which have no Web Crypto) still work, shown as *not end-to-end encrypted*. A browser always runs the page the server serves, so whoever controls the server could serve a modified page; the CLI does not have this limit. FileSwap is still not meant for regulated data such as patient records.
 
 ---
 
 ## Roadmap
 
-- [ ] **v1.1** — E2E encryption (ECDH X25519 key exchange + AES-GCM 256-bit per-chunk)
+- [x] **v1.1** — End-to-end encryption: every DTLS connection is authenticated with per-device ECDSA P-256 keys pinned at pairing (verified through the link/QR or a safety code), web app and CLI
 - [x] **v1.1** — Several files and folders (pick or drag & drop), sent as one ZIP built on the sending device
 - [x] **v1.1** — Clipboard per device: texts and files (24 h, 500 MB) that paired devices can see, copy and download; last seen list shown greyed out while offline
 - [x] **v1.1** — Bidirectional transfer (one WebRTC connection per transfer, receipt ack + SHA-256)

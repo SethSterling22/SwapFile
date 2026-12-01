@@ -37,8 +37,10 @@ Or just for now, in the background: `fileswap start`. Check it any time with `fi
 
 ## 4. Pair with your devices
 
-- **From a browser:** open the FileSwap web app and type this node's code (shown by `fileswap status`) under "Código del otro dispositivo". Or, on a phone, scan `fileswap id --qr`.
-- **From this node:** copy the browser's code and run `fileswap sync <code>`, then accept in the browser.
+- **From a browser:** open the link from `fileswap id` (or, on a phone, scan `fileswap id --qr`), or type this node's code (shown by `fileswap status`) under "Código del otro dispositivo".
+- **From this node:** copy the browser's pairing link (or its code) and run `fileswap sync '<link>'`, then accept in the browser.
+
+Pairing with the link or QR is **verified** end to end on both sides. With a typed code, compare the 12-digit safety code afterwards: `fileswap verify <device>` here, and 🔒 next to the device in the web app. `fileswap peers` shows the state of each one.
 
 While running in the background, a new device is accepted only if you allowed it first (`fileswap allow <code>`) or if you pair with `fileswap sync`.
 
@@ -60,4 +62,4 @@ Files sent to this node land in `~/FileSwap`. `fileswap --help` lists every comm
 - **Without the script:** see the manual commands in the [CLI README](../fileswap-cli/README.md#install), or download from [Releases](https://github.com/SethSterling22/SwapFile/releases) (the latest stable is always at `…/releases/latest/download/fileswap_amd64.deb`).
 - **Uninstall:** `fileswap service remove` (if you installed it), then `sudo apt remove fileswap`, `sudo pacman -R fileswap`, or `sudo rm /usr/local/bin/fileswap`. Your identity (`~/.config/fileswap`) and files (`~/FileSwap`) are kept.
 
-> FileSwap is not end-to-end encrypted yet (transfers are encrypted in transit by WebRTC): don't use it for patient data, passwords or keys.
+> Transfers are end-to-end encrypted between devices that show 🔒 / `verified`, but FileSwap is early software that has not been reviewed for clinical use: don't use it for patient data, passwords or keys.

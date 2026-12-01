@@ -30,7 +30,7 @@ const secret = () => crypto.randomBytes(32).toString('hex');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // Connects, registers and resolves once the server confirms with `registered`
-function device(port, { secret: s = secret(), name = 'dev', pairedIds = [], kind, headers } = {}) {
+function device(port, { secret: s = secret(), name = 'dev', pairedIds = [], kind, key, headers } = {}) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://localhost:${port}/ws`, { headers });
     ws.msgs = [];
@@ -41,7 +41,7 @@ function device(port, { secret: s = secret(), name = 'dev', pairedIds = [], kind
       if (msg.type === 'registered') { ws.id = msg.deviceId; resolve(ws); }
       if (msg.type === 'error' && !ws.id) reject(new Error(msg.code));
     });
-    ws.on('open', () => ws.json({ type: 'register', secret: s, name, pairedIds, kind }));
+    ws.on('open', () => ws.json({ type: 'register', secret: s, name, pairedIds, kind, key }));
     ws.on('error', reject);
     ws.json = obj => ws.send(JSON.stringify(obj));
   });
@@ -79,6 +79,27 @@ test('the device kind travels with pairing and presence; unknown kinds are dropp
   assert.ok(got(b, m => m.type === 'pair-accepted' && m.from.kind === 'server'));
   assert.ok(got(b, m => m.type === 'presence' && m.deviceId === a.id && m.kind === 'server'));
   a.close(); b.close();
+});
+
+test('v2 signing keys and pairing proofs are relayed as they are; malformed ones are dropped', async () => {
+  const key = crypto.randomBytes(65).toString('base64url');
+  const proof = crypto.randomBytes(32).toString('hex');
+  const a = await device(srv.port, { name: 'A', key });
+  const b = await device(srv.port, { name: 'B', key: 'not-a-key' });
+  b.json({ type: 'pair-request', to: a.id, proof });
+  await wait(50);
+  a.json({ type: 'pair-accept', to: b.id });
+  await wait(50);
+  assert.ok(got(a, m => m.type === 'pair-request' && m.proof === proof && !('key' in m.from)));
+  assert.ok(got(b, m => m.type === 'pair-accepted' && m.from.key === key));
+  assert.ok(got(b, m => m.type === 'presence' && m.deviceId === a.id && m.key === key));
+  assert.ok(got(a, m => m.type === 'presence' && m.deviceId === b.id && !('key' in m)));
+
+  const c = await device(srv.port, { name: 'C', key });
+  c.json({ type: 'pair-request', to: a.id, proof: 'short' });
+  await wait(50);
+  assert.ok(got(a, m => m.type === 'pair-request' && m.from.id === c.id && m.from.key === key && !('proof' in m)));
+  [a, b, c].forEach(w => w.close());
 });
 
 test('register without a valid secret is rejected', async () => {

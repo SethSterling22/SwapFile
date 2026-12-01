@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/identity"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/node"
 )
 
@@ -27,9 +28,11 @@ func (s style) wrap(code, text string) string {
 	return "\033[" + code + "m" + text + "\033[0m"
 }
 
-func (s style) bold(t string) string  { return s.wrap("1", t) }
-func (s style) dim(t string) string   { return s.wrap("2", t) }
-func (s style) green(t string) string { return s.wrap("32", t) }
+func (s style) bold(t string) string   { return s.wrap("1", t) }
+func (s style) dim(t string) string    { return s.wrap("2", t) }
+func (s style) green(t string) string  { return s.wrap("32", t) }
+func (s style) yellow(t string) string { return s.wrap("33", t) }
+func (s style) red(t string) string    { return s.wrap("31", t) }
 
 // kindEmoji is a device's icon: its announced kind, else a guess from its
 // name (devices on older versions announce none). Same icons as the web app.
@@ -123,6 +126,32 @@ func short(path string) string {
 	return path
 }
 
+// e2eLabel is the short text for the state of a device's key; the color is
+// applied by the caller after padding.
+func e2eLabel(state string) string {
+	switch state {
+	case identity.KeyVerified:
+		return "✓ " + t("ui.e2e.verified")
+	case identity.KeyUnverified:
+		return t("ui.e2e.unverified")
+	case identity.KeyChanged:
+		return "! " + t("ui.e2e.changed")
+	}
+	return t("ui.e2e.none") // also from a node that predates v2 and reports nothing
+}
+
+func (s style) e2e(state, text string) string {
+	switch state {
+	case identity.KeyVerified:
+		return s.green(text)
+	case identity.KeyUnverified:
+		return s.yellow(text)
+	case identity.KeyChanged:
+		return s.bold(s.red(text))
+	}
+	return s.dim(text)
+}
+
 // printPeerTable prints the paired devices as a table, online ones first.
 func printPeerTable(e *env, s style, peers []node.Peer, known bool) {
 	fmt.Fprintf(e.out, "  %s (%d)\n", t("ui.paired"), len(peers))
@@ -130,9 +159,10 @@ func printPeerTable(e *env, s style, peers []node.Peer, known bool) {
 		fmt.Fprintln(e.out, "  "+s.dim(t("peers.none")))
 		return
 	}
-	stateW, nameW := width(t("ui.col.status")), width(t("ui.col.name"))
+	stateW, nameW, e2eW := width(t("ui.col.status")), width(t("ui.col.name")), width(t("ui.col.e2e"))
 	states := make([]string, len(peers))
 	names := make([]string, len(peers))
+	e2es := make([]string, len(peers))
 	for i, p := range peers {
 		plain := "? " + t("ui.unknown")
 		if known {
@@ -140,11 +170,13 @@ func printPeerTable(e *env, s style, peers []node.Peer, known bool) {
 		}
 		states[i] = plain
 		names[i] = kindEmoji(p.Kind, p.Name) + " " + p.Name
+		e2es[i] = e2eLabel(p.E2E)
 		stateW = max(stateW, width(plain))
 		nameW = max(nameW, width(names[i]))
+		e2eW = max(e2eW, width(e2es[i]))
 	}
 	pad := func(text string, w int) string { return text + strings.Repeat(" ", max(0, w-width(text))) }
-	fmt.Fprintf(e.out, "    %s  %s  %s\n", s.dim(pad(t("ui.col.status"), stateW)), s.dim(pad(t("ui.col.name"), nameW)), s.dim(t("ui.col.code")))
+	fmt.Fprintf(e.out, "    %s  %s  %s  %s\n", s.dim(pad(t("ui.col.status"), stateW)), s.dim(pad(t("ui.col.name"), nameW)), s.dim(pad(t("ui.col.e2e"), e2eW)), s.dim(t("ui.col.code")))
 	for i, p := range peers {
 		st := pad(states[i], stateW)
 		switch {
@@ -154,6 +186,6 @@ func printPeerTable(e *env, s style, peers []node.Peer, known bool) {
 		default:
 			st = s.dim(st)
 		}
-		fmt.Fprintf(e.out, "    %s  %s  %s\n", st, pad(names[i], nameW), p.ID)
+		fmt.Fprintf(e.out, "    %s  %s  %s  %s\n", st, pad(names[i], nameW), s.e2e(p.E2E, pad(e2es[i], e2eW)), p.ID)
 	}
 }
