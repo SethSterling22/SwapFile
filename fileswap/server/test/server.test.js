@@ -272,6 +272,31 @@ test('the page has security headers, a CSP that allows its own inline scripts, a
   a.close();
 });
 
+test('PWA: the manifest, its icons and a service worker that carries the app version', async () => {
+  const base = `http://localhost:${srv.port}`;
+  const res = await fetch(`${base}/`);
+  const html = await res.text();
+  assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest" \/>/);
+  const csp = res.headers.get('content-security-policy');
+  assert.match(csp, /worker-src 'self'/);
+  assert.match(csp, /manifest-src 'self'/);
+  const man = await fetch(`${base}/manifest.webmanifest`);
+  assert.equal(man.headers.get('content-type'), 'application/manifest+json');
+  const manifest = await man.json();
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.icons.some(i => i.purpose === 'maskable'));
+  for (const icon of manifest.icons) {
+    assert.equal((await fetch(base + icon.src)).status, 200, icon.src);
+  }
+  const sw = await fetch(`${base}/sw.js`);
+  assert.equal(sw.status, 200);
+  assert.match(sw.headers.get('content-type'), /javascript/);
+  assert.equal(sw.headers.get('cache-control'), 'no-cache');
+  const { version } = await (await fetch(`${base}/health`)).json();
+  assert.match(await sw.text(), new RegExp(`const VERSION = '${version}'`));
+});
+
 // ─── Metrics ────────────────────────────────────────────────────────────────
 
 const scrape = async (port, headers) => {

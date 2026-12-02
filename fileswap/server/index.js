@@ -114,6 +114,7 @@ const MIME = {
   '.json': 'application/json',
   '.txt':  'text/plain; charset=utf-8',
   '.xml':  'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
 };
 
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -272,6 +273,16 @@ function sendText(res, status, type, body) {
   res.end(body);
 }
 
+// The service worker carries the app version, so it changes (and its cache is
+// replaced) with every new index.html. Never cached: browsers must see updates.
+function sendServiceWorker(res) {
+  fs.readFile(path.join(CLIENT_DIR, 'sw.js'), 'utf8', (err, js) => {
+    if (err) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache' });
+    res.end(js.replace('__FILESWAP_VERSION__', appVersion()));
+  });
+}
+
 function sendIndex(req, res, pagePath = '/') {
   let page;
   try { page = loadIndex(); } catch { res.writeHead(404); res.end('Not found'); return; }
@@ -283,6 +294,8 @@ function sendIndex(req, res, pagePath = '/') {
     "img-src 'self' data: blob:",
     `connect-src 'self' ws://${host} wss://${host}`,
     "media-src 'self' blob:",
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -316,6 +329,7 @@ const server = http.createServer((req, res) => {
   const langPath = urlPath.replace(/\/+$/, '');
   if (langPath in PAGE_LANGS && langPath !== '') { sendIndex(req, res, langPath); return; }
   if (INDEXNOW_KEY && urlPath === `/${INDEXNOW_KEY}.txt`) { sendText(res, 200, MIME['.txt'], INDEXNOW_KEY); return; }
+  if (urlPath === '/sw.js') { sendServiceWorker(res); return; }
   if (urlPath === '/robots.txt') { sendText(res, 200, MIME['.txt'], robotsTxt()); return; }
   if (urlPath === '/sitemap.xml') {
     if (PUBLIC_URL) sendText(res, 200, MIME['.xml'], sitemapXml());
