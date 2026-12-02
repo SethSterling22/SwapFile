@@ -1191,7 +1191,7 @@ const CHUNK_SIZE  = 16 * 1024; // 16 KB per DataChannel chunk
 
 // ─── About / donations — EDIT WITH YOUR OWN DETAILS ──────────────────────
 // Shown in "Acerca de" and used as the contact in Terms / Privacy.
-// Empty strings hide that item; leave `paypal` empty to hide the donation box.
+// Empty strings hide that item; leave `donate` empty to hide the donation box.
 const ABOUT = {
   name:    'Sebastián Sterling',
   role:    { es: 'Creador de FileSwap', en: 'Creator of FileSwap' },
@@ -1202,10 +1202,10 @@ const ABOUT = {
   email:   'xeb03sterling+fileswap@protonmail.com',  // e.g. 'tu@correo.com'
   website: 'https://aeryportfolio.wordpress.com/',  // e.g. 'https://tusitio.com'
   source:  'https://github.com/SethSterling22/SwapFile',
-  paypal:  'https://www.paypal.com/paypalme/SethSterling22',
+  donate:  'https://www.buymeacoffee.com/xeb03sterlw',  // Buy Me a Coffee — the QR is generated from this link
   // Anonymous feedback form (Google Forms "Send" link, e.g. 'https://forms.gle/…').
   // Empty shows the button disabled.
-  feedback: 'https://docs.google.com/forms/d/e/1FAIpQLSdxRyZ5igex7s950VevOtUG5gfJUaDNRLJnRBr1_39QK6bKPw/viewform',  // e.g. 'https://www.paypal.com/paypalme/TU_USUARIO' — the QR is generated from this link
+  feedback: 'https://docs.google.com/forms/d/e/1FAIpQLSdxRyZ5igex7s950VevOtUG5gfJUaDNRLJnRBr1_39QK6bKPw/viewform',
 };
 const LEGAL_UPDATED = { es: '1 de diciembre de 2026', en: 'December 1, 2026' };
 const STORAGE_KEY        = 'fileswap_v1';
@@ -1441,8 +1441,8 @@ const I18N = {
     'about.website':      '🌐 Sitio web',
     'about.source':       '💻 Código fuente',
     'about.donateTitle':  'Apoya el proyecto',
-    'about.donateText':   'FileSwap es gratuito y sin anuncios. Si te resulta útil, puedes colaborar con una donación: escanea el código o usa el botón.',
-    'about.donateBtn':    'Donar con PayPal',
+    'about.donateText':   'FileSwap es gratuito y sin anuncios. Si te resulta útil, puedes invitarme un café en Buy Me a Coffee: escanea el código o usa el botón. No hace falta crear una cuenta.',
+    'about.donateBtn':    '☕ Invítame un café',
     'about.feedbackTitle': '¿Ideas, problemas o sugerencias?',
     'about.feedbackText': 'Cuéntamelo en un formulario anónimo de un minuto: no pide tu nombre ni tu correo.',
     'about.feedbackBtn':  '💬 Enviar feedback',
@@ -1685,8 +1685,8 @@ const I18N = {
     'about.website':      '🌐 Website',
     'about.source':       '💻 Source code',
     'about.donateTitle':  'Support the project',
-    'about.donateText':   'FileSwap is free and ad-free. If you find it useful, you can chip in with a donation: scan the code or use the button.',
-    'about.donateBtn':    'Donate with PayPal',
+    'about.donateText':   'FileSwap is free and ad-free. If you find it useful, you can buy me a coffee on Buy Me a Coffee: scan the code or use the button. No account needed.',
+    'about.donateBtn':    '☕ Buy me a coffee',
     'about.feedbackTitle': 'Ideas, problems or suggestions?',
     'about.feedbackText': 'Tell me in a one-minute anonymous form: it doesn’t ask for your name or email.',
     'about.feedbackBtn':  '💬 Send feedback',
@@ -3575,7 +3575,7 @@ const LEGAL = {
       <ul>
         <li><strong>Google</strong> (servidores STUN): ayudan a establecer la conexión directa y ven tu IP pública.</li>
         <li><strong>El otro dispositivo</strong>: en una conexión directa, cada parte puede ver la dirección IP de la otra.</li>
-        <li><strong>PayPal</strong>: solo si usas el enlace de donación; se rige por su propia política de privacidad.</li>
+        <li><strong>Buy Me a Coffee</strong>: solo si usas el enlace de donación; se rige por su propia política de privacidad.</li>
         <li><strong>Google Forms</strong>: solo si envías feedback desde «Acerca de». El formulario no pide nombre ni correo, y se rige por la política de privacidad de Google.</li>
       </ul>
       <h3>6. Lo que no hacemos</h3>
@@ -3654,7 +3654,7 @@ const LEGAL = {
       <ul>
         <li><strong>Google</strong> (STUN servers): help set up the direct connection and see your public IP.</li>
         <li><strong>The other device</strong>: in a direct connection, each side can see the other’s IP address.</li>
-        <li><strong>PayPal</strong>: only if you use the donation link; its own privacy policy applies.</li>
+        <li><strong>Buy Me a Coffee</strong>: only if you use the donation link; its own privacy policy applies.</li>
         <li><strong>Google Forms</strong>: only if you send feedback from “About”. The form doesn’t ask for your name or email, and Google’s privacy policy applies.</li>
       </ul>
       <h3>6. What we don’t do</h3>
@@ -3682,7 +3682,7 @@ function aboutHtml() {
   const initials = ABOUT.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
   const link = (url, key) => safeUrl(url)
     ? `<a class="btn btn-ghost btn-sm" href="${escHtml(safeUrl(url))}" target="_blank" rel="noopener">${t(key)}</a>` : '';
-  const paypal = safeUrl(ABOUT.paypal);
+  const donate = safeUrl(ABOUT.donate);
   return `
     <div class="about-person">
       <div class="about-avatar">${escHtml(initials)}</div>
@@ -3704,13 +3704,13 @@ function aboutHtml() {
         ? `<a class="btn btn-ghost btn-sm" href="${escHtml(safeUrl(ABOUT.feedback))}" target="_blank" rel="noopener">${t('about.feedbackBtn')}</a>`
         : `<button class="btn btn-ghost btn-sm" type="button" disabled title="${t('about.feedbackSoon')}">${t('about.feedbackBtn')}</button>`}
     </div>
-    ${paypal ? `
+    ${donate ? `
     <div class="donate">
       <div class="donate-qr" id="donate-qr"></div>
       <div class="donate-text">
         <h3>${t('about.donateTitle')}</h3>
         <p>${t('about.donateText')}</p>
-        <a class="btn btn-primary" href="${escHtml(paypal)}" target="_blank" rel="noopener">${t('about.donateBtn')}</a>
+        <a class="btn btn-primary" href="${escHtml(donate)}" target="_blank" rel="noopener">${t('about.donateBtn')}</a>
       </div>
     </div>` : ''}`;
 }
@@ -3831,7 +3831,7 @@ function renderInfo() {
     body.innerHTML = aboutHtml();
     const qrBox = document.getElementById('donate-qr');
     if (qrBox && typeof QRCode !== 'undefined') {
-      new QRCode(qrBox, { text: safeUrl(ABOUT.paypal), width: 114, height: 114, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+      new QRCode(qrBox, { text: safeUrl(ABOUT.donate), width: 114, height: 114, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
     }
   } else {
     body.innerHTML = `<div class="doc"><div class="updated">${t('info.updated', { date: LEGAL_UPDATED[lang] })}</div>${LEGAL[lang][currentInfo](contactHtml())}</div>`;

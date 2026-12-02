@@ -255,7 +255,7 @@ Edit the `ABOUT` object near the top of the script in `fileswap/client/index.htm
 | `name`, `role`, `bio` | About section (`role`/`bio` have `es` and `en` versions) |
 | `email`, `website` | Links in About, and the contact shown in Terms/Privacy (falls back to `source`) |
 | `source` | "Source code" link |
-| `paypal` | Your PayPal.me link — the donation box and its QR code are generated from it. Leave empty to hide the box |
+| `donate` | Your donation link (e.g. Buy Me a Coffee) — the donation box and its QR code are generated from it. Leave empty to hide the box |
 
 The legal texts live in the `LEGAL` object in the same file and describe what the code actually does (P2P transfer, in-memory signaling, Google STUN). If you change that behavior, update them and `LEGAL_UPDATED`. They are a starting point, not legal advice.
 
