@@ -313,12 +313,12 @@ Every page is served with a Content-Security-Policy (inline scripts allowed only
 - [x] **v1.1** — Bidirectional transfer (one WebRTC connection per transfer, receipt ack + SHA-256)
 - [x] **v1.2** — CLI node for Linux servers ([fileswap-cli](fileswap-cli/README.md))
 - [x] **v1.2** — Image preview before download on receiver side: received images get a thumbnail and a viewer (up to 60 MB, 25 MB on phones)
+- [x] **v1.3** — Installable app (PWA): manifest and a service worker that keeps the interface, so it opens fast and without a connection; updates still show the reload notice
 - [x] **v1.1** — Large files in the browser: written to disk (Origin Private File System) while receiving instead of kept in memory; browsers without it refuse files over 1.5 GB (512 MB on phones) up front
 - [x] **v1.1** — Hardened public server (Origin check, per-IP limit, CSP and security headers, self-hosted QR library) and a "new version, reload" notice
 - [ ] **v2.0** — One-to-many (broadcast to multiple paired devices simultaneously)
 - [ ] **v2.0** — Encrypted inode-based virtual drive (compressed, ephemeral)
 - [ ] **v2.0** — TURN server support for symmetric NAT (corporate networks)
-- [ ] **v2.0** — PWA with Service Worker for offline client availability
 
 ---
 

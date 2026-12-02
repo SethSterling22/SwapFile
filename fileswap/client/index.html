@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <meta name="theme-color" content="#eee7d3" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="FileSwap" />
   <!-- Replaced by the server with a hash of this file: tells open tabs a newer version is out -->
   <meta name="fileswap-version" content="__FILESWAP_VERSION__" />
   <title>FileSwap — Pasa archivos entre tus dispositivos, P2P y sin cuenta</title>
@@ -23,6 +24,7 @@
   <link rel="icon" href="/favicon.ico" sizes="48x48" />
   <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <script>
     // Apply the theme before first paint (saved choice, else the OS preference)
     (function () {
@@ -153,6 +155,7 @@
       display: flex; align-items: center; justify-content: center;
     }
     .theme-toggle:hover { border-color: var(--kraft); }
+    .theme-toggle[hidden] { display: none; }
     .theme-toggle.lang-toggle { width: auto; min-width: 32px; padding: 0 8px; font-size: .72rem; font-weight: 800; letter-spacing: .06em; }
 
     /* ───────────────────────────── Screens ────────────────────────────────── */
@@ -723,7 +726,12 @@
 
     /* ───────────────────────────── Phones ──────────────────────────────────── */
     @media (max-width: 480px) {
-      header { padding: 14px 14px 0; }
+      header { padding: 14px 12px 0; gap: 8px; }
+      /* Room for the install button: a long state wraps instead of pushing the buttons out */
+      .logo { font-size: 1.15rem; padding-left: 11px; padding-right: 11px; }
+      .header-right { gap: 6px; min-width: 0; }
+      .connection-badge { letter-spacing: .02em; min-width: 0; line-height: 1.15; }
+      .connection-badge .dot { flex-shrink: 0; }
       .theme-toggle { width: 38px; height: 38px; }
       .theme-toggle.lang-toggle { width: auto; min-width: 38px; }
       #screen-setup { padding: 20px 14px; }
@@ -764,6 +772,7 @@
         <div class="dot" id="conn-dot"></div>
         <span id="conn-label">Conectando…</span>
       </div>
+      <button class="theme-toggle" id="install-btn" type="button" data-i18n-title="install.title" title="Instalar FileSwap como app" hidden>⤓</button>
       <button class="theme-toggle lang-toggle" id="lang-toggle" data-i18n-title="lang.title" title="Change language to English">ES</button>
       <button class="theme-toggle" id="theme-toggle" data-i18n-title="theme.title" title="Cambiar tema claro / oscuro">☾</button>
     </div>
@@ -1207,7 +1216,7 @@ const ABOUT = {
   // Empty shows the button disabled.
   feedback: 'https://docs.google.com/forms/d/e/1FAIpQLSdxRyZ5igex7s950VevOtUG5gfJUaDNRLJnRBr1_39QK6bKPw/viewform',
 };
-const LEGAL_UPDATED = { es: '1 de diciembre de 2026', en: 'December 1, 2026' };
+const LEGAL_UPDATED = { es: '2 de diciembre de 2026', en: 'December 2, 2026' };
 const STORAGE_KEY        = 'fileswap_v1';
 const LEGACY_STORAGE_KEY = 'droplink_v1'; // app was called DropLink before
 const THEME_KEY          = 'fileswap_theme';
@@ -1225,6 +1234,7 @@ const I18N = {
     'conn.connecting':    'Conectando…',
     'conn.online':        'Conectado',
     'conn.reconnecting':  'Reconectando…',
+    'conn.offline':       'Sin conexión',
     'conn.replaced':      'Abierto en otra pestaña',
     'theme.title':        'Cambiar tema claro / oscuro',
     'lang.title':         'Change language to English',
@@ -1412,6 +1422,8 @@ const I18N = {
     'update.text':        '✨ Hay una versión nueva de FileSwap.',
     'update.reload':      'Recargar',
     'update.wait':        'Espera a que termine la transferencia y vuelve a pulsar Recargar',
+    'install.title':      'Instalar FileSwap como app',
+    'install.ios':        'Para instalarla en iPhone o iPad: pulsa Compartir y luego «Añadir a pantalla de inicio»',
     'footer.terms':       'Términos de uso',
     'info.guide':         'Guía rápida',
     'guide.tip':          '¿Primera vez? Mira cómo funciona en un minuto.',
@@ -1469,6 +1481,7 @@ const I18N = {
     'conn.connecting':    'Connecting…',
     'conn.online':        'Connected',
     'conn.reconnecting':  'Reconnecting…',
+    'conn.offline':       'Offline',
     'conn.replaced':      'Open in another tab',
     'theme.title':        'Toggle light / dark theme',
     'lang.title':         'Cambiar idioma a español',
@@ -1656,6 +1669,8 @@ const I18N = {
     'update.text':        '✨ A new version of FileSwap is available.',
     'update.reload':      'Reload',
     'update.wait':        'Wait until the transfer finishes, then press Reload again',
+    'install.title':      'Install FileSwap as an app',
+    'install.ios':        'To install it on iPhone or iPad: tap Share, then “Add to Home Screen”',
     'footer.terms':       'Terms of use',
     'info.guide':         'Quick guide',
     'guide.tip':          'First time here? See how it works in a minute.',
@@ -1749,7 +1764,8 @@ let state = {
 
 let ws        = null;
 let wsReady   = false;
-let connState = 'connecting'; // connecting | online | reconnecting | replaced
+let connState = 'connecting'; // connecting | online | reconnecting | offline | replaced
+let reconnectTimer = null;
 let pendingPairRequest = null; // {id, name}
 let sendTarget = null; // deviceId of current send target
 let selectedItems = []; // [{ file, path }] chosen in the send modal
@@ -1819,6 +1835,8 @@ function registerMsg() {
 //  WEBSOCKET
 // ═══════════════════════════════════════════════════════════════
 function connectWS() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
   ws = new WebSocket(WS_URL);
   ws.onopen = () => {
     wsReady = true;
@@ -1842,8 +1860,8 @@ function connectWS() {
       document.getElementById('conn-label').textContent = t('conn.replaced');
       return;
     }
-    // Reconnect after 3 s
-    setTimeout(connectWS, 3000);
+    // Reconnect after 3 s (or as soon as the network is back)
+    reconnectTimer = setTimeout(connectWS, 3000);
   };
 
   ws.onerror = () => {};
@@ -3186,7 +3204,7 @@ function toast(msg, duration = 3000) {
 
 function updateConnBadge(online) {
   document.getElementById('conn-dot').classList.toggle('online', online);
-  connState = online ? 'online' : 'reconnecting';
+  connState = online ? 'online' : navigator.onLine ? 'reconnecting' : 'offline';
   document.getElementById('conn-label').textContent = t(`conn.${connState}`);
 }
 
@@ -3569,7 +3587,7 @@ const LEGAL = {
       <p>Estos totales no incluyen códigos de dispositivo, nombres, direcciones IP, ubicación ni nada sobre tus archivos (nombres, tamaños o contenido). Para contar dispositivos distintos sin saber cuáles son, se usa un valor que se descarta al terminar el día o la semana, así que no se puede seguir a nadie de un día a otro. Los totales se guardan hasta un año en un servidor propio y no se comparten con nadie.</p>
       <h3>4. Qué se guarda en tu navegador</h3>
       <hr></hr>
-      <p>En el almacenamiento local (localStorage) se guardan una clave secreta que identifica a tu dispositivo, su código y nombre, la lista de dispositivos vinculados (con la clave pública de cada uno) y tus preferencias de tema e idioma. La clave privada de cifrado de este dispositivo se guarda en el almacenamiento del navegador (IndexedDB), sin poder exportarse, y nunca sale de él. Tu clipboard (los textos y archivos que añades, hasta 24 h) y la última lista vista del clipboard de cada dispositivo vinculado se guardan en el almacenamiento del navegador (IndexedDB); solo tus dispositivos vinculados pueden verlo, directamente y sin pasar por el servidor. Puedes borrarlo todo, y desvincular este navegador de tus dispositivos, con «🧹 Desincronizar y reiniciar sesión», al final de la página principal, o eliminando los datos de este sitio desde tu navegador.</p>
+      <p>En el almacenamiento local (localStorage) se guardan una clave secreta que identifica a tu dispositivo, su código y nombre, la lista de dispositivos vinculados (con la clave pública de cada uno) y tus preferencias de tema e idioma. La clave privada de cifrado de este dispositivo se guarda en el almacenamiento del navegador (IndexedDB), sin poder exportarse, y nunca sale de él. Tu clipboard (los textos y archivos que añades, hasta 24 h) y la última lista vista del clipboard de cada dispositivo vinculado se guardan en el almacenamiento del navegador (IndexedDB); solo tus dispositivos vinculados pueden verlo, directamente y sin pasar por el servidor. El navegador guarda además una copia de la propia aplicación (la página y sus iconos, sin ningún dato tuyo) para que abra rápido y sin conexión, también si la instalas como app. Puedes borrarlo todo, y desvincular este navegador de tus dispositivos, con «🧹 Desincronizar y reiniciar sesión», al final de la página principal, o eliminando los datos de este sitio desde tu navegador.</p>
       <h3>5. Terceros</h3>
       <hr></hr>
       <ul>
@@ -3648,7 +3666,7 @@ const LEGAL = {
       <p>These totals include no device codes, names, IP addresses, location or anything about your files (names, sizes or contents). To count distinct devices without knowing which ones they are, a value is used that is thrown away when the day or week ends, so nobody can be followed from one day to the next. The totals are kept for up to a year on our own server and are not shared with anyone.</p>
       <h3>4. What is stored in your browser</h3>
       <hr></hr>
-      <p>Local storage (localStorage) keeps a secret key that identifies your device, its code and name, the list of linked devices (with each one’s public key) and your theme and language preferences. This device’s private encryption key is kept in the browser’s storage (IndexedDB), where it cannot be exported, and never leaves it. Your clipboard (the texts and files you add, for up to 24 h) and the last list seen of each linked device’s clipboard are kept in the browser’s storage (IndexedDB); only your linked devices can see it, directly and without going through the server. You can delete all of it with “🧹 Desynchronize and restart session” at the bottom of the main page, or by clearing this site’s data in your browser.</p>
+      <p>Local storage (localStorage) keeps a secret key that identifies your device, its code and name, the list of linked devices (with each one’s public key) and your theme and language preferences. This device’s private encryption key is kept in the browser’s storage (IndexedDB), where it cannot be exported, and never leaves it. Your clipboard (the texts and files you add, for up to 24 h) and the last list seen of each linked device’s clipboard are kept in the browser’s storage (IndexedDB); only your linked devices can see it, directly and without going through the server. The browser also keeps a copy of the app itself (the page and its icons, none of your data) so it opens fast and without a connection, also when you install it as an app. You can delete all of it with “🧹 Desynchronize and restart session” at the bottom of the main page, or by clearing this site’s data in your browser.</p>
       <h3>5. Third parties</h3>
       <hr></hr>
       <ul>
@@ -3729,6 +3747,43 @@ function reloadForUpdate() {
   if (transfers.size > 0) { toast(t('update.wait')); return; } // don't cut a transfer
   location.reload();
 }
+
+// ─── Installable app (PWA) ────────────────────────────────────────────────
+// The service worker keeps the interface so it opens without a connection
+// (transfers still need the server and the other device). Only on the
+// FileSwap server, which writes the version into sw.js.
+if ('serviceWorker' in navigator && APP_VERSION && !APP_VERSION.startsWith('__')) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
+// Chrome and Edge offer the install prompt through an event; Safari on iOS
+// has no prompt, so the button shows how to do it by hand
+const IS_STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let installPrompt = null;
+const installBtn = document.getElementById('install-btn');
+if (IS_IOS && !IS_STANDALONE) installBtn.hidden = false;
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.hidden = false;
+});
+window.addEventListener('appinstalled', () => { installPrompt = null; installBtn.hidden = true; });
+
+installBtn.addEventListener('click', async () => {
+  if (!installPrompt) { toast(t('install.ios'), 7000); return; }
+  installPrompt.prompt();
+  const { outcome } = await installPrompt.userChoice;
+  if (outcome === 'accepted') { installPrompt = null; installBtn.hidden = true; }
+});
+
+// Offline: say so instead of "reconnecting"; reconnect as soon as the network is back
+window.addEventListener('offline', () => { if (!wsReady && connState === 'reconnecting') updateConnBadge(false); });
+window.addEventListener('online', () => {
+  if (reconnectTimer) connectWS();
+  else if (!wsReady && connState === 'offline') updateConnBadge(false);
+});
 
 // ─── Quick guide (footer, setup screen, first-run tip) ────────────────────
 const GUIDE_KEY = 'fileswap_guide_hidden';
