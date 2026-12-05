@@ -45,6 +45,11 @@ const PUBLIC_URL      = /^https?:\/\/[^\s/]+$/i.test((process.env.PUBLIC_URL ?? 
 // serves it at /<key>.txt and, on start, tells Bing, Yandex, Seznam… that the
 // pages may have changed. Google does not use IndexNow.
 const INDEXNOW_KEY    = PUBLIC_URL && /^[A-Za-z0-9-]{8,128}$/.test(process.env.INDEXNOW_KEY ?? '') ? process.env.INDEXNOW_KEY : '';
+// The project's profiles elsewhere (X, LinkedIn, Reddit…), comma-separated
+// https URLs: listed with the GitHub repository in the structured data, so
+// search engines tie them to this site. Anything else is ignored.
+const SAME_AS         = (process.env.SAME_AS ?? '').split(',').map(s => s.trim())
+  .filter(u => /^https:\/\/[^\s"'<>\\]+$/i.test(u));
 // Anonymous usage counters for Prometheus, on their own port (off when empty).
 // Never publish it through the reverse proxy; METRICS_TOKEN adds a bearer token.
 const METRICS_PORT    = parseInt(process.env.METRICS_PORT ?? '', 10);
@@ -129,6 +134,7 @@ const HEAD_EN = {
   description: 'Send files and texts between your phone, your computer and your servers, straight from device to device (P2P). No account, nothing uploaded to the cloud, and free.',
   ogTitle: 'FileSwap — Send files between your devices',
   ogDescription: 'Straight from device to device (P2P), without an account and free. In the browser or with a CLI for Linux servers.',
+  ogImageAlt: 'FileSwap: send files between your phone, your computer and your servers, peer to peer',
   twDescription: 'Straight from device to device (P2P), without an account and free.',
 };
 
@@ -141,6 +147,7 @@ function englishHead(html) {
     .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(HEAD_EN.ogTitle)}`)
     .replace(/(<meta property="og:description" content=")[^"]*/, `$1${attr(HEAD_EN.ogDescription)}`)
     .replace(/(<meta name="twitter:title" content=")[^"]*/, `$1${attr(HEAD_EN.ogTitle)}`)
+    .replace(/(<meta property="og:image:alt" content=")[^"]*/, `$1${attr(HEAD_EN.ogImageAlt)}`)
     .replace(/(<meta name="twitter:description" content=")[^"]*/, `$1${attr(HEAD_EN.twDescription)}`)
     .replace(/(<meta property="og:locale" content=")[^"]*/, '$1en_US')
     .replace(/(<meta property="og:locale:alternate" content=")[^"]*/, '$1es_ES');
@@ -163,6 +170,7 @@ function seoTags(pagePath) {
         '@type': 'WebApplication',
         '@id': `${home}#app`,
         name: 'FileSwap',
+        alternateName: 'FileSwap.zip',
         url: PUBLIC_URL + pagePath,
         image: PUBLIC_URL + '/og-image.png',
         description: lang === 'en'
@@ -172,11 +180,29 @@ function seoTags(pagePath) {
         operatingSystem: 'Any (web browser), Linux (CLI)',
         inLanguage: ['es', 'en'],
         isAccessibleForFree: true,
+        featureList: lang === 'en'
+          ? ['Peer-to-peer transfers, nothing uploaded to the cloud', 'End-to-end encryption with keys pinned at pairing', 'Files and folders of several GB', 'Shared clipboard for 24 hours', 'Pairing with a QR code, no account', 'Installable app (PWA) and a CLI for Linux servers', 'Open source and self-hostable']
+          : ['Transferencias P2P, sin subir nada a la nube', 'Cifrado de extremo a extremo con claves fijadas al vincular', 'Archivos y carpetas de varios GB', 'Clipboard compartido durante 24 horas', 'Vinculación con código QR, sin cuenta', 'App instalable (PWA) y CLI para servidores Linux', 'Código abierto y autoalojable'],
+        screenshot: PUBLIC_URL + '/og-image.png',
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         publisher: { '@id': `${home}#org` },
       },
-      { '@type': 'WebSite', '@id': `${home}#site`, name: 'FileSwap', alternateName: 'fileswap.zip', url: home, inLanguage: ['es', 'en'], publisher: { '@id': `${home}#org` } },
-      { '@type': 'Organization', '@id': `${home}#org`, name: 'FileSwap', url: home, logo: PUBLIC_URL + '/og-image.png', sameAs: [REPO_URL] },
+      {
+        '@type': 'SoftwareApplication',
+        '@id': `${home}#cli`,
+        name: 'FileSwap CLI',
+        description: lang === 'en'
+          ? 'Command-line FileSwap node for Linux servers: receives files in the background into a folder and sends them from the terminal, to and from your paired browsers and servers.'
+          : 'Nodo de FileSwap por línea de comandos para servidores Linux: recibe archivos en segundo plano en una carpeta y los envía desde la terminal, desde y hacia tus navegadores y servidores vinculados.',
+        applicationCategory: 'UtilitiesApplication',
+        operatingSystem: 'Linux',
+        downloadUrl: `${REPO_URL}/releases/latest`,
+        isAccessibleForFree: true,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        publisher: { '@id': `${home}#org` },
+      },
+      { '@type': 'WebSite', '@id': `${home}#site`, name: 'FileSwap', alternateName: ['FileSwap.zip', 'fileswap.zip'], url: home, inLanguage: ['es', 'en'], publisher: { '@id': `${home}#org` } },
+      { '@type': 'Organization', '@id': `${home}#org`, name: 'FileSwap', alternateName: 'FileSwap.zip', url: home, logo: PUBLIC_URL + '/icon-512.png', sameAs: [REPO_URL, ...SAME_AS] },
     ],
   }).replace(/</g, '\\u003c');
   return [

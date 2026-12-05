@@ -24,6 +24,8 @@ services:
       # IndexNow (Bing, DuckDuckGo, Yandex…): served at /<key>.txt and announced on start.
       # Not a secret — it is public by design. Make your own with: openssl rand -hex 16
       INDEXNOW_KEY: 39cd5dcfa7fe98ccf1cf23fd9306aacf
+      # The project's profiles (X, LinkedIn, Reddit…), comma-separated: tied to the site in search engines
+      SAME_AS: ""
       # Anonymous usage counters for Prometheus (see README → Metrics); empty turns them off
       METRICS_PORT: 9465
       # METRICS_TOKEN: change-me   # optional: Prometheus must send it as a bearer token
