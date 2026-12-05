@@ -26,6 +26,8 @@ const SESSION_TTL_MS  = parseInt(process.env.SESSION_TTL_MS  ?? '1800000', 10); 
 const MAX_MSG_BYTES   = parseInt(process.env.MAX_MSG_BYTES   ?? '16384',  10); // 16 KB
 const MAX_SESSIONS    = parseInt(process.env.MAX_SESSIONS    ?? '50000',  10);
 const RATE_LIMIT      = parseInt(process.env.RATE_LIMIT_PER_MIN ?? '120', 10);
+// How often each socket is pinged; one that misses a ping is dropped (dead connection)
+const HEARTBEAT_MS    = Math.max(100, parseInt(process.env.HEARTBEAT_MS ?? '30000', 10) || 30000);
 // The web client is served from this same server, so no CORS header is needed;
 // set CORS_ORIGIN only if another site must read /health.
 const CORS_ORIGIN     = process.env.CORS_ORIGIN ?? '';
@@ -429,6 +431,8 @@ wss.on('connection', (ws, req) => {
   const client = req.headers.origin ? 'browser' : 'cli';
   connsPerIp.set(ip, (connsPerIp.get(ip) ?? 0) + 1);
   metrics.connection(client);
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
 
   // ── Helpers ──────────────────────────────────────────────────────────────
   function sendSelf(payload)  { send(ws, payload); }
@@ -686,6 +690,17 @@ wss.on('connection', (ws, req) => {
     console.error(`[ws] ${ip} error:`, err.message);
   });
 });
+
+// Heartbeat: a connection can die without a close (a phone asleep, a mobile
+// network dropping an idle connection), and messages to it just vanish. Sockets
+// that miss a ping are terminated, so their pairs see them go offline
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, HEARTBEAT_MS).unref();
 
 function send(targetWs, payload) {
   if (targetWs.readyState === 1 /* OPEN */) {

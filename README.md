@@ -282,6 +282,7 @@ Copy `server/.env.example` → `server/.env`.
 | `MAX_MSG_BYTES` | `16384` | Max WebSocket message size — signaling only (16 KB) |
 | `MAX_SESSIONS` | `50000` | Max concurrent devices in memory |
 | `RATE_LIMIT_PER_MIN` | `120` | Max WebSocket messages per minute per device |
+| `HEARTBEAT_MS` | `30000` | Milliseconds between pings to each connection; one that doesn't answer is closed, so paired devices see it go offline |
 | `CORS_ORIGIN` | *(empty)* | CORS origin for the HTTP endpoints; empty sends no CORS header (the web app is served from the same origin and doesn't need one) |
 | `ALLOWED_ORIGINS` | *(empty)* | Extra comma-separated origins whose pages may open the WebSocket. The server's own host is always allowed, and so are clients without an `Origin` (the CLI); any other website is refused with `403` |
 | `TRUST_PROXY` | *(off)* | Set to `1` behind Caddy/nginx: the client IP is taken from the last `X-Forwarded-For` hop, and HSTS is sent on HTTPS. Leave it off if the port is reachable directly, or anyone could fake their IP |

@@ -36,7 +36,7 @@ The **name** is a free label (max 60 characters on the server). Names can repeat
 
 ## 2. Signaling (WebSocket)
 
-Endpoint: `ws://<host>:<port>/ws` (or `wss://` behind TLS). Every message is a JSON object with a `type`. Limits: 16 KB per message, 120 messages per minute per socket (both configurable on the server). Idle sockets are closed after 30 minutes (`SESSION_TTL_MS`); any message, including `ping`, resets the timer.
+Endpoint: `ws://<host>:<port>/ws` (or `wss://` behind TLS). Every message is a JSON object with a `type`. Limits: 16 KB per message, 120 messages per minute per socket (both configurable on the server). Idle sockets are closed after 30 minutes (`SESSION_TTL_MS`); any message, including `ping`, resets the timer. The server also sends a WebSocket ping frame every 30 seconds (`HEARTBEAT_MS`) and drops a socket that hasn't answered the previous one, so a dead connection goes offline for its pairs instead of silently losing messages. The web app sends `ping` every 25 seconds and when the tab becomes visible again; with no answer in 10 seconds it opens a new connection.
 
 ### Client → server
 

@@ -788,7 +788,7 @@
       <div>
         <h1 class="setup-title" data-i18n="setup.title">Bienvenido a FileSwap</h1>
         <div class="setup-sub" style="margin-top:8px" data-i18n-html="setup.sub">
-          Transferencia de archivos directa entre dispositivos, sin servidores en el medio.
+          Transferencia de archivos directa entre dispositivos, cifrada de extremo a extremo y sin guardar nada en un servidor.
           Este dispositivo recibirá un <strong>código único</strong> (UUID) para vincularse; el nombre es solo para reconocerlo.
         </div>
       </div>
@@ -1225,7 +1225,7 @@ const ABOUT = {
   // Empty shows the button disabled.
   feedback: 'https://docs.google.com/forms/d/e/1FAIpQLSdxRyZ5igex7s950VevOtUG5gfJUaDNRLJnRBr1_39QK6bKPw/viewform',
 };
-const LEGAL_UPDATED = { es: '4 de diciembre de 2026', en: 'December 4, 2026' };
+const LEGAL_UPDATED = { es: '5 de diciembre de 2026', en: 'December 5, 2026' };
 const STORAGE_KEY        = 'fileswap_v1';
 const LEGACY_STORAGE_KEY = 'droplink_v1'; // app was called DropLink before
 const THEME_KEY          = 'fileswap_theme';
@@ -1249,7 +1249,7 @@ const I18N = {
     'lang.title':         'Change language to English',
 
     'setup.title':        'Bienvenido a FileSwap',
-    'setup.sub':          'Transferencia de archivos directa entre dispositivos, sin servidores en el medio. Este dispositivo recibirá un <strong>código único</strong> (UUID) para vincularse; el nombre es solo para reconocerlo.',
+    'setup.sub':          'Transferencia de archivos directa entre dispositivos, cifrada de extremo a extremo y sin guardar nada en un servidor. Este dispositivo recibirá un <strong>código único</strong> (UUID) para vincularse; el nombre es solo para reconocerlo.',
     'landing.title':       'Pasa archivos entre tu móvil, tu PC y tus servidores',
     'landing.intro':       'FileSwap envía archivos, carpetas y textos <strong>directamente de un dispositivo a otro</strong> (P2P), desde el navegador y sin crear una cuenta. Es como AirDrop, pero entre cualquier sistema: Android, iPhone, Windows, macOS y Linux. Una alternativa a WeTransfer o Snapdrop que no sube nada a la nube.',
     'landing.f.e2e':       '<strong>🔒 Cifrado de extremo a extremo.</strong> Solo tus dos dispositivos pueden leer lo que envías, ni siquiera el servidor. Al vincularlos con el QR, la clave de cada uno queda verificada.',
@@ -1497,7 +1497,7 @@ const I18N = {
     'lang.title':         'Cambiar idioma a español',
 
     'setup.title':        'Welcome to FileSwap',
-    'setup.sub':          'Direct file transfer between devices, with no servers in the middle. This device will get a <strong>unique code</strong> (UUID) for linking; the name is just to recognize it.',
+    'setup.sub':          'Direct file transfer between devices, end-to-end encrypted and with nothing stored on a server. This device will get a <strong>unique code</strong> (UUID) for linking; the name is just to recognize it.',
     'landing.title':       'Send files between your phone, your computer and your servers',
     'landing.intro':       'FileSwap sends files, folders and texts <strong>straight from one device to another</strong> (P2P), from the browser and without an account. It is like AirDrop, but between any systems: Android, iPhone, Windows, macOS and Linux. An alternative to WeTransfer or Snapdrop that uploads nothing to the cloud.',
     'landing.f.e2e':       '<strong>🔒 End-to-end encrypted.</strong> Only your two devices can read what you send, not even the server. Linking them with the QR code verifies each one’s key.',
@@ -1856,33 +1856,66 @@ function connectWS() {
     wsSend(registerMsg());
   };
 
-  ws.onclose = (ev) => {
-    wsReady = false;
-    updateConnBadge(false);
-    // Mark all peers offline
-    for (const id of Object.keys(state.peers)) {
-      state.peers[id].online = false;
-    }
-    renderPeers();
-    if (resetting) return; // the user is starting over
-    // Another tab of this browser took over the session — don't fight it
-    if (ev.code === 4001) {
-      connState = 'replaced';
-      document.getElementById('conn-label').textContent = t('conn.replaced');
-      return;
-    }
-    // Reconnect after 3 s (or as soon as the network is back)
-    reconnectTimer = setTimeout(connectWS, 3000);
-  };
+  ws.onclose = (ev) => wsClosed(ev);
 
   ws.onerror = () => {};
 
   ws.onmessage = (ev) => {
+    pongDue = 0; // anything from the server shows the connection is alive
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
     handleServerMsg(msg);
   };
 }
+
+function wsClosed(ev) {
+  wsReady = false;
+  pongDue = 0;
+  updateConnBadge(false);
+  // Mark all peers offline
+  for (const id of Object.keys(state.peers)) {
+    state.peers[id].online = false;
+  }
+  renderPeers();
+  if (resetting) return; // the user is starting over
+  // Another tab of this browser took over the session — don't fight it
+  if (ev.code === 4001) {
+    connState = 'replaced';
+    document.getElementById('conn-label').textContent = t('conn.replaced');
+    return;
+  }
+  // Reconnect after 3 s (or as soon as the network is back)
+  reconnectTimer = setTimeout(connectWS, 3000);
+}
+
+// Heartbeat: a connection can die without a close event (the computer slept,
+// the network or VPN changed, a mobile network dropped it while idle), and the
+// page would keep showing "Connected" while presence updates never arrive. A
+// ping every 25 s keeps it alive; no answer in 10 s means it's dead, so it's
+// replaced at once, which also registers again and refreshes presence.
+const PING_MS = 25_000, PONG_WAIT_MS = 10_000;
+let lastPing = 0;
+let pongDue  = 0; // when the answer to the last ping is due (0: none pending)
+function checkConnection(now = false) {
+  if (!wsReady) return;
+  const t0 = Date.now();
+  if (pongDue && t0 > pongDue) {
+    const dead = ws;
+    dead.onclose = dead.onmessage = null;
+    dead.close();
+    wsClosed({ code: 1006 });
+    if (reconnectTimer) connectWS();
+    return;
+  }
+  if (!pongDue && (now || t0 - lastPing >= PING_MS)) {
+    wsSend({ type: 'ping' });
+    lastPing = t0;
+    pongDue  = t0 + PONG_WAIT_MS;
+  }
+}
+setInterval(() => checkConnection(), 2000);
+// Back to the tab (a phone woke up): check right away
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkConnection(true); });
 
 function wsSend(data) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -3620,7 +3653,7 @@ const LEGAL = {
       <p>Estos totales no incluyen códigos de dispositivo, nombres, direcciones IP, ubicación ni nada sobre tus archivos (nombres, tamaños o contenido). Para contar dispositivos distintos sin saber cuáles son, se usa un valor que se descarta al terminar el día o la semana, así que no se puede seguir a nadie de un día a otro. Los totales se guardan hasta un año en un servidor propio y no se comparten con nadie.</p>
       <h3>4. Qué se guarda en tu navegador</h3>
       <hr></hr>
-      <p>En el almacenamiento local (localStorage) se guardan una clave secreta que identifica a tu dispositivo, su código y nombre, la lista de dispositivos vinculados (con la clave pública de cada uno) y tus preferencias de tema e idioma. La clave privada de cifrado de este dispositivo se guarda en el almacenamiento del navegador (IndexedDB), sin poder exportarse, y nunca sale de él. Tu clipboard (los textos y archivos que añades, hasta 24 h) y la última lista vista del clipboard de cada dispositivo vinculado se guardan en el almacenamiento del navegador (IndexedDB); solo tus dispositivos vinculados pueden verlo, directamente y sin pasar por el servidor. El navegador guarda además una copia de la propia aplicación (la página y sus iconos, sin ningún dato tuyo) para que abra rápido y sin conexión, también si la instalas como app. Puedes borrarlo todo, y desvincular este navegador de tus dispositivos, con «🧹 Desincronizar y reiniciar sesión», al final de la página principal, o eliminando los datos de este sitio desde tu navegador.</p>
+      <p>En el almacenamiento local (localStorage) se guardan una clave secreta que identifica a tu dispositivo, su código y nombre, la lista de dispositivos vinculados (con la clave pública de cada uno) y tus preferencias de tema e idioma. La clave privada de cifrado de este dispositivo se guarda en el almacenamiento del navegador (IndexedDB), sin poder exportarse, y nunca sale de él. Tu clipboard (los textos y archivos que añades, hasta 24 h) y la última lista vista del clipboard de cada dispositivo vinculado se guardan en el almacenamiento del navegador (IndexedDB); solo tus dispositivos vinculados pueden verlo: se envía cifrado de un dispositivo a otro y el servidor no lo guarda. El navegador guarda además una copia de la propia aplicación (la página y sus iconos, sin ningún dato tuyo) para que abra rápido y sin conexión, también si la instalas como app. Puedes borrarlo todo, y desvincular este navegador de tus dispositivos, con «🧹 Desincronizar y reiniciar sesión», al final de la página principal, o eliminando los datos de este sitio desde tu navegador.</p>
       <h3>5. Terceros</h3>
       <hr></hr>
       <ul>
@@ -3700,7 +3733,7 @@ const LEGAL = {
       <p>These totals include no device codes, names, IP addresses, location or anything about your files (names, sizes or contents). To count distinct devices without knowing which ones they are, a value is used that is thrown away when the day or week ends, so nobody can be followed from one day to the next. The totals are kept for up to a year on our own server and are not shared with anyone.</p>
       <h3>4. What is stored in your browser</h3>
       <hr></hr>
-      <p>Local storage (localStorage) keeps a secret key that identifies your device, its code and name, the list of linked devices (with each one’s public key) and your theme and language preferences. This device’s private encryption key is kept in the browser’s storage (IndexedDB), where it cannot be exported, and never leaves it. Your clipboard (the texts and files you add, for up to 24 h) and the last list seen of each linked device’s clipboard are kept in the browser’s storage (IndexedDB); only your linked devices can see it, directly and without going through the server. The browser also keeps a copy of the app itself (the page and its icons, none of your data) so it opens fast and without a connection, also when you install it as an app. You can delete all of it with “🧹 Desynchronize and restart session” at the bottom of the main page, or by clearing this site’s data in your browser.</p>
+      <p>Local storage (localStorage) keeps a secret key that identifies your device, its code and name, the list of linked devices (with each one’s public key) and your theme and language preferences. This device’s private encryption key is kept in the browser’s storage (IndexedDB), where it cannot be exported, and never leaves it. Your clipboard (the texts and files you add, for up to 24 h) and the last list seen of each linked device’s clipboard are kept in the browser’s storage (IndexedDB); only your linked devices can see it: it is sent encrypted from one device to the other and the server does not keep it. The browser also keeps a copy of the app itself (the page and its icons, none of your data) so it opens fast and without a connection, also when you install it as an app. You can delete all of it with “🧹 Desynchronize and restart session” at the bottom of the main page, or by clearing this site’s data in your browser.</p>
       <h3>5. Third parties</h3>
       <hr></hr>
       <ul>
@@ -3815,6 +3848,7 @@ installBtn.addEventListener('click', async () => {
 // Offline: say so instead of "reconnecting"; reconnect as soon as the network is back
 window.addEventListener('offline', () => { if (!wsReady && connState === 'reconnecting') updateConnBadge(false); });
 window.addEventListener('online', () => {
+  checkConnection(true);
   if (reconnectTimer) connectWS();
   else if (!wsReady && connState === 'offline') updateConnBadge(false);
 });
