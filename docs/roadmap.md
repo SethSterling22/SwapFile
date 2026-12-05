@@ -7,7 +7,7 @@ The encrypted virtual drive is left out for now.
 | # | Feature | Version | Effort | Depends on |
 |---|---|---|---|---|
 | 1 | PWA ✅ | v1.3 | Low | — |
-| 2 | TURN relay for symmetric NAT | v1.3 | Medium | Ocra: coturn, ports, DNS |
+| 2 | TURN relay for symmetric NAT ✅ | v1.3 | Medium | Ocra: coturn, ports |
 | 3 | Public links for clipboard items (download limit, password) | v1.4 | Medium–high | TURN (guests are on any network) |
 | 4 | Resume interrupted transfers (CLI) | v1.5 | Medium | — |
 | 5 | Send to several devices at once | v2.0 | Medium | — |
@@ -39,31 +39,18 @@ Installable on phones and desktops; the interface opens without a connection and
 
 ---
 
-## 2. TURN relay *(v1.3)*
+## 2. TURN relay *(v1.3, done)*
 
-When both devices are behind symmetric NAT (corporate networks, some mobile carriers, hotel wifi), the direct connection fails. A TURN server relays the traffic; thanks to E2E (§6 of the protocol) it only sees DTLS ciphertext.
+When both devices are behind symmetric NAT (corporate networks, some mobile carriers, hotel wifi), the direct connection fails. A TURN server relays the traffic; thanks to E2E (§6 of the protocol) it only sees DTLS ciphertext. What was built (see README → TURN relay and protocol §3):
 
-**Ocra (by hand)**
-- coturn container in `fileswap/docker-compose.yml`, with `use-auth-secret` / `static-auth-secret=${TURN_SECRET}`, `realm=fileswap.zip`, a small relay port range (e.g. 49160–49200/udp), `no-cli`, `no-multicast-peers`.
-- **Block relaying into private networks**: `denied-peer-ip` for 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 (Tailscale), 127.0.0.0/8 and the IPv6 equivalents. Without this, anyone with credentials could reach the LAN and the tailnet through Ocra.
-- Bandwidth caps: `max-bps`, `user-quota`, `total-quota`, so relayed transfers cannot saturate Ocra's upload.
-- Router: forward 3478/udp+tcp, 5349/tcp (TURN over TLS) and the relay range. DNS: `turn.fileswap.zip` → the same public address as `www`.
-- TLS for 5349: reuse the certificate Caddy gets for `turn.fileswap.zip` (mount Caddy's data directory read-only).
-- Later, if networks that only allow 443 are a problem: TURN on 443 needs SNI routing in front of Caddy (caddy-l4). Not in the first version.
+- coturn as the `turn` service in `fileswap/docker-compose.yml`, on the host network, started only with `COMPOSE_PROFILES=turn` in `fileswap/.env`. UDP and TCP on 3478, relay ports 49160–49200/udp, public address found on start (`--external-ip`), relaying into private networks (LAN, Tailscale, loopback) refused, bandwidth capped per connection and in total.
+- The server gives every registered device temporary credentials (`registered.ice`, renewed with an `ice` message once half their lifetime has gone by; coturn's REST scheme, the user name hides the device code). Env: `TURN_URLS`, `TURN_SECRET`, `TURN_TTL`.
+- Web app and CLI add them to their ICE servers and say when a transfer is relayed. Forcing the relay to test it: `?relay` in the web app, `FILESWAP_FORCE_RELAY=1` for the CLI.
+- No new DNS name: the relay is reached at `www.fileswap.zip:3478`, the same public address as the web app.
 
-**Server**
-- Env: `TURN_URLS` (comma-separated, e.g. `turn:turn.fileswap.zip:3478,turns:turn.fileswap.zip:5349`), `TURN_SECRET`, `TURN_TTL` (default 12 h). Without them nothing changes.
-- The `registered` reply gains `ice: [{urls, username, credential}]` with temporary credentials: `username = "<expiry unix>:<deviceId>"`, `credential = base64(HMAC-SHA1(TURN_SECRET, username))` (coturn's REST scheme). New credentials on every `register`.
-- Credentials only go to registered devices; the existing per-IP limits apply.
-
-**Web app and CLI**
-- `iceServers` = the STUN servers + `registered.ice`.
-- Show when a transfer is relayed (selected candidate pair of type `relay`, from `getStats()` / pion's stats): "🔁 relayed through the server, still end-to-end encrypted".
-- Testing switch to force relay: `?relay=1` on localhost in the web app, `--relay` in the CLI (`iceTransportPolicy: relay`).
-
-**Protocol**: `registered.ice` in §2; a note in §3 and §6 that relayed traffic is still end-to-end encrypted.
-
-**Tests**: credential format and expiry; no `ice` without config; a web ↔ CLI transfer with relay forced.
+**Later**
+- TURN over TLS (5349, or 443 with SNI routing in front of Caddy) for networks that only let HTTPS out.
+- Restarting coturn by itself when the public address changes.
 
 ---
 

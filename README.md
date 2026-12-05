@@ -221,6 +221,16 @@ docker build -f server/Dockerfile -t fileswap .
 docker run -p 7341:3000 fileswap
 ```
 
+### TURN relay
+
+Some networks (corporate, hotel, some mobile carriers) use symmetric NAT, where a direct connection between two devices is not possible. A TURN relay passes the traffic along instead. It only sees DTLS packets: what goes through it stays end-to-end encrypted. `docker-compose.yml` has a `turn` service ([coturn](https://github.com/coturn/coturn)) that only starts when `.env` turns it on:
+
+1. In `fileswap/`, copy `.env.example` to `.env` and fill it in: `COMPOSE_PROFILES=turn`, `TURN_SECRET` (`openssl rand -hex 32`), `TURN_URLS` (this machine's public name, port 3478, UDP and TCP) and `TURN_PRIVATE_IP` (its LAN address).
+2. In the router, forward to that machine **3478/udp, 3478/tcp and 49160–49200/udp** (the relay ports).
+3. `sudo docker compose up --build -d`, then check `docker compose logs turn`.
+
+coturn runs on the host network, finds the public address on start (restart it if that address changes) and **refuses to relay into private networks** (LAN, Tailscale's 100.64.0.0/10, loopback), so the relay cannot be used to reach the machines behind it. Bandwidth is capped per connection and in total (`TURN_MAX_BPS`, `TURN_TOTAL_BPS`, bytes per second). To test it, open the web app with `?relay` (e.g. `https://www.fileswap.zip/?relay`) on both devices, or run the CLI with `FILESWAP_FORCE_RELAY=1`: every connection then goes through the relay, and the transfer window says so.
+
 ### Railway
 
 ```bash
@@ -257,7 +267,7 @@ Edit the `ABOUT` object near the top of the script in `fileswap/client/index.htm
 | `source` | "Source code" link |
 | `donate` | Your donation link (e.g. Buy Me a Coffee) — the donation box and its QR code are generated from it. Leave empty to hide the box |
 
-The legal texts live in the `LEGAL` object in the same file and describe what the code actually does (P2P transfer, in-memory signaling, Google STUN). If you change that behavior, update them and `LEGAL_UPDATED`. They are a starting point, not legal advice.
+The legal texts live in the `LEGAL` object in the same file and describe what the code actually does (P2P transfer, in-memory signaling, Google STUN, the TURN relay). If you change that behavior, update them and `LEGAL_UPDATED`. They are a starting point, not legal advice.
 
 ---
 
@@ -281,6 +291,9 @@ Copy `server/.env.example` → `server/.env`.
 | `TZ` | system | Time zone for when "today" and "this week" start in the distinct-device counts |
 | `PUBLIC_URL` | *(empty)* | Public address of the app, e.g. `https://www.fileswap.zip`: enables `/sitemap.xml` and puts the canonical URL, the `hreflang` alternates, the link-preview image (`og-image.png`) and structured data in the page |
 | `INDEXNOW_KEY` | *(empty)* | With `PUBLIC_URL`: an [IndexNow](https://www.indexnow.org) key (8–128 letters, digits or dashes), served at `/<key>.txt`. On start the server announces `/`, `/es` and `/en` to IndexNow search engines (Bing, Yandex, Seznam…). It is public by design: `openssl rand -hex 16` |
+| `TURN_URLS` | *(empty)* | TURN relay for devices that cannot connect directly (symmetric NAT): comma-separated `turn:` / `turns:` URLs, e.g. `turn:www.fileswap.zip:3478?transport=udp,turn:www.fileswap.zip:3478?transport=tcp`. See [TURN relay](#turn-relay) |
+| `TURN_SECRET` | *(empty)* | With `TURN_URLS`: the secret shared with coturn (`static-auth-secret`). Registered devices get temporary credentials signed with it, never the secret |
+| `TURN_TTL` | `43200` | Lifetime of those credentials in seconds (12 h; at least 600). Connected devices get new ones before they expire |
 | `SAME_AS` | *(empty)* | With `PUBLIC_URL`: the project's profiles on other sites (X, LinkedIn, Reddit…), comma-separated `https://` URLs. They go next to the GitHub repository in the structured data (`sameAs`), so search engines tie them to the site |
 
 **Search engines:** the page has a title, description and Open Graph / Twitter tags for link previews, and the first screen explains what FileSwap is, with a short FAQ, as plain HTML. `/` follows the visitor's language (`x-default`); `/es` and `/en` always show Spanish or English, each with its own `<head>` and canonical URL, linked with `hreflang`. `/robots.txt` allows the app (and, with `PUBLIC_URL`, points to the sitemap, which lists the three). Structured data describes the web app, the CLI, the site (also known as FileSwap.zip) and the project, linked to the GitHub repository and the profiles in `SAME_AS`. The app is only at `/`, `/es` and `/en` — pairing links are `/?pair=…` — so any other path is a real `404`.
@@ -314,12 +327,12 @@ Every page is served with a Content-Security-Policy (inline scripts allowed only
 - [x] **v1.1** — Bidirectional transfer (one WebRTC connection per transfer, receipt ack + SHA-256)
 - [x] **v1.2** — CLI node for Linux servers ([fileswap-cli](fileswap-cli/README.md))
 - [x] **v1.2** — Image preview before download on receiver side: received images get a thumbnail and a viewer (up to 60 MB, 25 MB on phones)
+- [x] **v1.3** — TURN relay for symmetric NAT (corporate, hotel and mobile networks): coturn in `docker-compose.yml`, temporary credentials from the server, web app and CLI, still end-to-end encrypted
 - [x] **v1.3** — Installable app (PWA): manifest and a service worker that keeps the interface, so it opens fast and without a connection; updates still show the reload notice
 - [x] **v1.1** — Large files in the browser: written to disk (Origin Private File System) while receiving instead of kept in memory; browsers without it refuse files over 1.5 GB (512 MB on phones) up front
 - [x] **v1.1** — Hardened public server (Origin check, per-IP limit, CSP and security headers, self-hosted QR library) and a "new version, reload" notice
 - [ ] **v2.0** — One-to-many (broadcast to multiple paired devices simultaneously)
 - [ ] **v2.0** — Encrypted inode-based virtual drive (compressed, ephemeral)
-- [ ] **v2.0** — TURN server support for symmetric NAT (corporate networks)
 
 ---
 

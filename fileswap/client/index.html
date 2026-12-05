@@ -654,6 +654,7 @@
     /* Transfer overlay */
     #transfer-modal .transfer-info { font-size: .9rem; color: var(--muted); text-align: center; }
     #transfer-modal .transfer-filename { font-weight: 700; color: var(--ink); }
+    #transfer-modal .transfer-route { font-size: .75rem; color: var(--muted); text-align: center; }
 
     /* ───────────────────────────── Footer ──────────────────────────────────── */
     .app-footer {
@@ -824,7 +825,7 @@
       <h3 data-i18n="landing.faq">Preguntas frecuentes</h3>
       <div class="landing-faq">
         <details><summary data-i18n="landing.q.free">¿Es gratis?</summary><p data-i18n-html="landing.a.free">Sí. FileSwap es gratis, no tiene anuncios y su código está en <a href="https://github.com/SethSterling22/SwapFile" target="_blank" rel="noopener">GitHub</a>.</p></details>
-        <details><summary data-i18n="landing.q.where">¿Dónde se guardan mis archivos?</summary><p data-i18n-html="landing.a.where">En ningún servidor. Van directo al otro dispositivo, que los guarda en el navegador hasta que los descargas. El servidor solo ayuda a que los dos dispositivos se encuentren.</p></details>
+        <details><summary data-i18n="landing.q.where">¿Dónde se guardan mis archivos?</summary><p data-i18n-html="landing.a.where">En ningún servidor. Van directo al otro dispositivo, que los guarda en el navegador hasta que los descargas. El servidor solo ayuda a que los dos dispositivos se encuentren (si tu red no permite una conexión directa, los datos pasan cifrados por un relay que no puede leerlos).</p></details>
         <details><summary data-i18n="landing.q.devices">¿Funciona entre el móvil y el ordenador?</summary><p data-i18n-html="landing.a.devices">Sí, en cualquier navegador moderno: Chrome, Firefox, Safari o Edge, en Android, iPhone, Windows, macOS o Linux. Los dos dispositivos deben tener FileSwap abierto a la vez.</p></details>
         <details><summary data-i18n="landing.q.size">¿Hay un límite de tamaño?</summary><p data-i18n-html="landing.a.size">No hay un límite fijo: depende del espacio libre del dispositivo que recibe. En una ventana privada, donde el navegador no deja escribir en disco, el máximo es 1,5 GB (512 MB en el móvil).</p></details>
         <details><summary data-i18n="landing.q.self">¿Puedo usar mi propio servidor?</summary><p data-i18n-html="landing.a.self">Sí. El servidor es un contenedor Docker pequeño; la web y el CLI se conectan al que elijas.</p></details>
@@ -1015,6 +1016,7 @@
       <div class="progress-bar-bg"><div class="progress-bar-fill" id="progress-fill"></div></div>
       <div class="progress-label" id="progress-label">0%</div>
     </div>
+    <div class="transfer-route" id="transfer-route" data-i18n="transfer.relayed" hidden>🔁 Pasa por el servidor de retransmisión (TURN), y sigue cifrado de extremo a extremo</div>
     <button class="btn btn-ghost" id="transfer-cancel-btn" style="display:none" data-i18n="common.cancel">Cancelar</button>
   </div>
 </div>
@@ -1197,6 +1199,11 @@ const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
+// TURN relay credentials from the server (registered / ice), for networks
+// where a direct connection fails. ?relay forces every connection through it,
+// to test the relay.
+let turnIce = [];
+const FORCE_RELAY = new URLSearchParams(location.search).has('relay');
 
 const CHUNK_SIZE  = 16 * 1024; // 16 KB per DataChannel chunk
 
@@ -1218,7 +1225,7 @@ const ABOUT = {
   // Empty shows the button disabled.
   feedback: 'https://docs.google.com/forms/d/e/1FAIpQLSdxRyZ5igex7s950VevOtUG5gfJUaDNRLJnRBr1_39QK6bKPw/viewform',
 };
-const LEGAL_UPDATED = { es: '2 de diciembre de 2026', en: 'December 2, 2026' };
+const LEGAL_UPDATED = { es: '4 de diciembre de 2026', en: 'December 4, 2026' };
 const STORAGE_KEY        = 'fileswap_v1';
 const LEGACY_STORAGE_KEY = 'droplink_v1'; // app was called DropLink before
 const THEME_KEY          = 'fileswap_theme';
@@ -1255,7 +1262,7 @@ const I18N = {
     'landing.q.free':      '¿Es gratis?',
     'landing.a.free':      'Sí. FileSwap es gratis, no tiene anuncios y su código está en <a href="https://github.com/SethSterling22/SwapFile" target="_blank" rel="noopener">GitHub</a>.',
     'landing.q.where':     '¿Dónde se guardan mis archivos?',
-    'landing.a.where':     'En ningún servidor. Van directo al otro dispositivo, que los guarda en el navegador hasta que los descargas. El servidor solo ayuda a que los dos dispositivos se encuentren.',
+    'landing.a.where':     'En ningún servidor. Van directo al otro dispositivo, que los guarda en el navegador hasta que los descargas. El servidor solo ayuda a que los dos dispositivos se encuentren (si tu red no permite una conexión directa, los datos pasan cifrados por un relay que no puede leerlos).',
     'landing.q.devices':   '¿Funciona entre el móvil y el ordenador?',
     'landing.a.devices':   'Sí, en cualquier navegador moderno: Chrome, Firefox, Safari o Edge, en Android, iPhone, Windows, macOS o Linux. Los dos dispositivos deben tener FileSwap abierto a la vez.',
     'landing.q.size':      '¿Hay un límite de tamaño?',
@@ -1344,6 +1351,7 @@ const I18N = {
     'transfer.receiving': 'Recibiendo…',
     'transfer.done':      'Completado',
     'transfer.waitingAck':'Esperando confirmación…',
+    'transfer.relayed':   '🔁 Pasa por el servidor de retransmisión (TURN), y sigue cifrado de extremo a extremo',
 
     'toast.peerOnline':   '🟢 {name} está en línea',
     'toast.peerOffline':  '⚫ {name} se desconectó',
@@ -1502,7 +1510,7 @@ const I18N = {
     'landing.q.free':      'Is it free?',
     'landing.a.free':      'Yes. FileSwap is free, has no ads, and its code is on <a href="https://github.com/SethSterling22/SwapFile" target="_blank" rel="noopener">GitHub</a>.',
     'landing.q.where':     'Where are my files stored?',
-    'landing.a.where':     'On no server. They go straight to the other device, which keeps them in the browser until you download them. The server only helps the two devices find each other.',
+    'landing.a.where':     'On no server. They go straight to the other device, which keeps them in the browser until you download them. The server only helps the two devices find each other (if your network does not allow a direct connection, the data goes encrypted through a relay that cannot read it).',
     'landing.q.devices':   'Does it work between a phone and a computer?',
     'landing.a.devices':   'Yes, in any modern browser: Chrome, Firefox, Safari or Edge, on Android, iPhone, Windows, macOS or Linux. Both devices need FileSwap open at the same time.',
     'landing.q.size':      'Is there a size limit?',
@@ -1591,6 +1599,7 @@ const I18N = {
     'transfer.receiving': 'Receiving…',
     'transfer.done':      'Done',
     'transfer.waitingAck':'Waiting for confirmation…',
+    'transfer.relayed':   '🔁 Going through the relay server (TURN), still end-to-end encrypted',
 
     'toast.peerOnline':   '🟢 {name} is online',
     'toast.peerOffline':  '⚫ {name} went offline',
@@ -1889,6 +1898,11 @@ function handleServerMsg(msg) {
       saveState();
       updateMyCard();
       checkAppVersion(msg.app);
+      if (Array.isArray(msg.ice)) turnIce = msg.ice;
+      break;
+
+    case 'ice': // renewed TURN credentials
+      if (Array.isArray(msg.ice)) turnIce = msg.ice;
       break;
 
     case 'presence': {
@@ -2206,8 +2220,8 @@ function newTid() {
 }
 
 function createTransfer(tid, peerId) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-  const tr = { pc, peerId, candidates: [], remoteSet: false, open: false, fail: null, dropTimer: null, peerGone: false };
+  const pc = new RTCPeerConnection({ iceServers: [...ICE_SERVERS, ...turnIce], iceTransportPolicy: FORCE_RELAY ? 'relay' : 'all' });
+  const tr = { pc, peerId, candidates: [], remoteSet: false, open: false, fail: null, dropTimer: null, peerGone: false, relayed: false };
   transfers.set(tid, tr);
 
   pc.onicecandidate = (ev) => {
@@ -2224,6 +2238,7 @@ function createTransfer(tid, peerId) {
       tr.dropTimer = setTimeout(() => failTransfer(tid, 'toast.connLost'), DROP_MS);
     } else if (s === 'connected') {
       clearTimeout(tr.dropTimer);
+      checkRelayed(tid, tr);
     }
   };
   pc.ondatachannel = (ev) => {
@@ -2231,6 +2246,20 @@ function createTransfer(tid, peerId) {
     else setupReceiveChannel(ev.channel, peerId, tid);
   };
   return tr;
+}
+
+// Whether the connection goes through the TURN relay: shown in the transfer
+// window, since it is slower (and still end-to-end encrypted)
+async function checkRelayed(tid, tr) {
+  try {
+    const stats = await tr.pc.getStats();
+    let pair;
+    stats.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId); });
+    if (!pair) stats.forEach(r => { if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) pair = r; });
+    if (!pair) return;
+    tr.relayed = [pair.localCandidateId, pair.remoteCandidateId].some(id => stats.get(id)?.candidateType === 'relay');
+    if (tr.relayed && activeTid === tid) document.getElementById('transfer-route').hidden = false;
+  } catch {}
 }
 
 function endTransfer(tid) {
@@ -3454,6 +3483,7 @@ function openTransferModal(titleKey, filename) {
   setTransferTitle(titleKey);
   document.getElementById('transfer-filename').textContent = filename;
   document.getElementById('transfer-cancel-btn').style.display = '';
+  document.getElementById('transfer-route').hidden = !transfers.get(activeTid)?.relayed;
   updateProgress(0, '0%');
   openModal('transfer-modal');
 }
@@ -3534,7 +3564,7 @@ const LEGAL = {
       <p class="summary">FileSwap es una herramienta gratuita para enviar archivos directamente entre navegadores. Úsala de forma responsable y solo con archivos que tengas derecho a compartir.</p>
       <h3>1. Qué es FileSwap</h3>
       <hr></hr>
-      <p>FileSwap conecta dos navegadores mediante WebRTC para que los archivos viajen directamente de uno a otro. El servidor solo ayuda a que los dispositivos se encuentren: los archivos no pasan por él ni se guardan en él.</p>
+      <p>FileSwap conecta dos navegadores mediante WebRTC para que los archivos viajen directamente de uno a otro. El servidor solo ayuda a que los dispositivos se encuentren: los archivos no se guardan en él. Solo cuando las redes de los dos dispositivos no permiten una conexión directa, los datos pasan por un servidor de retransmisión (TURN), cifrados de extremo a extremo: no puede leerlos y no los guarda.</p>
       <h3>2. Aceptación</h3>
       <hr></hr>
       <p>Al usar FileSwap aceptas estos términos. Si no estás de acuerdo con ellos, no lo uses.</p>
@@ -3566,7 +3596,7 @@ const LEGAL = {
       <p class="summary">FileSwap no tiene cuentas ni usa cookies o analítica de terceros. El servidor nunca recibe el contenido de tus archivos y solo lleva totales de uso anónimos.</p>
       <h3>1. Tus archivos</h3>
       <hr></hr>
-      <p>Viajan directamente de un navegador a otro por WebRTC, cifrados de extremo a extremo: solo los dos dispositivos pueden leerlos, ni siquiera el servidor. No pasan por el servidor ni se almacenan en él. En el dispositivo que los recibe se quedan en la memoria de la pestaña hasta que la cierras o la recargas, salvo que los descargues.</p>
+      <p>Viajan directamente de un navegador a otro por WebRTC, cifrados de extremo a extremo: solo los dos dispositivos pueden leerlos, ni siquiera el servidor. No se almacenan en el servidor. Si las redes de los dos dispositivos no permiten una conexión directa, pasan por nuestro servidor de retransmisión (TURN), que no puede leerlos y no los guarda. En el dispositivo que los recibe se quedan en la memoria de la pestaña hasta que la cierras o la recargas, salvo que los descargues.</p>
       <h3>2. Qué maneja el servidor</h3>
       <hr></hr>
       <p>Para conectar los dispositivos, el servidor de señalización maneja, solo en memoria:</p>
@@ -3574,7 +3604,8 @@ const LEGAL = {
         <li>el código de tu dispositivo (UUID) y el nombre que le pusiste;</li>
         <li>los códigos de los dispositivos con los que lo vinculaste;</li>
         <li>tu dirección IP, necesaria para la conexión;</li>
-        <li>los mensajes técnicos que abren la conexión directa (SDP/ICE), que contienen direcciones de red.</li>
+        <li>los mensajes técnicos que abren la conexión directa (SDP/ICE), que contienen direcciones de red;</li>
+        <li>si hace falta el servidor de retransmisión (TURN): las direcciones IP de los dos dispositivos y cuántos datos pasan, nunca su contenido, que va cifrado de extremo a extremo.</li>
       </ul>
       <p>Esta información se borra al desconectarte o cuando se reinicia el servidor; no hay base de datos. Los registros técnicos de errores del servidor pueden incluir tu dirección IP.</p>
       <h3>3. Estadísticas de uso</h3>
@@ -3613,7 +3644,7 @@ const LEGAL = {
       <p class="summary">FileSwap is a free tool to send files directly between browsers. Use it responsibly and only with files you have the right to share.</p>
       <h3>1. What FileSwap is</h3>
       <hr></hr>
-      <p>FileSwap connects two browsers over WebRTC so files travel directly from one to the other. The server only helps devices find each other: files never go through it and are never stored on it.</p>
+      <p>FileSwap connects two browsers over WebRTC so files travel directly from one to the other. The server only helps devices find each other: files are never stored on it. Only when the two devices’ networks do not allow a direct connection does the data go through a relay server (TURN), end-to-end encrypted: it cannot read it and does not keep it.</p>
       <h3>2. Acceptance</h3>
       <hr></hr>
       <p>By using FileSwap you accept these terms. If you don’t agree with them, don’t use it.</p>
@@ -3645,7 +3676,7 @@ const LEGAL = {
       <p class="summary">FileSwap has no accounts and uses no cookies or third-party analytics. The server never receives the contents of your files and only keeps anonymous usage totals.</p>
       <h3>1. Your files</h3>
       <hr></hr>
-      <p>They travel directly from one browser to another over WebRTC, end-to-end encrypted: only the two devices can read them, not even the server. They never go through the server and are never stored on it. On the receiving device they stay in the tab’s memory until you close or reload it, unless you download them.</p>
+      <p>They travel directly from one browser to another over WebRTC, end-to-end encrypted: only the two devices can read them, not even the server. They are never stored on the server. If the two devices’ networks do not allow a direct connection, they go through our relay server (TURN), which cannot read them and does not keep them. On the receiving device they stay in the tab’s memory until you close or reload it, unless you download them.</p>
       <h3>2. What the server handles</h3>
       <hr></hr>
       <p>To connect devices, the signaling server handles, in memory only:</p>
@@ -3653,7 +3684,8 @@ const LEGAL = {
         <li>your device code (UUID) and the name you gave it;</li>
         <li>the codes of the devices you linked it with;</li>
         <li>your IP address, which the connection needs;</li>
-        <li>the technical messages that open the direct connection (SDP/ICE), which contain network addresses.</li>
+        <li>the technical messages that open the direct connection (SDP/ICE), which contain network addresses;</li>
+        <li>if the relay server (TURN) is needed: the IP addresses of both devices and how much data goes through, never its content, which is end-to-end encrypted.</li>
       </ul>
       <p>This information is deleted when you disconnect or when the server restarts; there is no database. The server’s technical error logs may include your IP address.</p>
       <h3>3. Usage statistics</h3>
@@ -3794,7 +3826,7 @@ const CLI_GUIDE_URL = 'https://github.com/SethSterling22/SwapFile/blob/main/docs
 
 const GUIDE = {
   es: () => `
-    <p class="summary">FileSwap pasa archivos y textos directamente entre tus dispositivos. El servidor solo los presenta; lo que envías nunca pasa por él.</p>
+    <p class="summary">FileSwap pasa archivos y textos directamente entre tus dispositivos. El servidor solo los presenta; lo que envías va cifrado de extremo a extremo y nunca se guarda en él.</p>
     <ol class="guide-steps">
       <li><strong>Tu dispositivo.</strong> Arriba ves su nombre y su <em>UUID</em>. El nombre es solo una etiqueta; el UUID es lo que lo identifica (cópialo con ⧉).</li>
       <li><strong>Vincula tus dispositivos, una sola vez.</strong> Pulsa «Vincular nuevo dispositivo»: donde se desplegará el QR y un UUID, siendo los dos identificadores de tu dispositivo. En el otro dispositivo, escanea el QR o escribe el UUID, y acepta la solicitud en este para confirmar la vinculación, la cual permanecerá hasta que pulses 🗑.</li>
@@ -3812,7 +3844,7 @@ const GUIDE = {
     </ul>
     <p style="margin-top:12px">🔒 Las transferencias van cifradas de extremo a extremo entre tus dispositivos. Para asegurarte de que nadie se puso en medio, vincúlalos con el QR o el enlace, o compara el código de seguridad (toca 🔒 junto al dispositivo). Aun así, no lo uses para datos médicos, contraseñas ni claves.</p>`,
   en: () => `
-    <p class="summary">FileSwap moves files and texts straight between your devices. The server only introduces them; what you send never goes through it.</p>
+    <p class="summary">FileSwap moves files and texts straight between your devices. The server only introduces them; what you send is end-to-end encrypted and never stored on it.</p>
     <ol class="guide-steps">
       <li><strong>Your device.</strong> At the top you see its name and its <em>UUID</em>. The name is just a label; the UUID is what identifies it (copy it with ⧉).</li>
       <li><strong>Pair your devices, once.</strong> Tap “Link a new device”: where a QR code and a UUID will be displayed—both serving as identifiers for your current device. On the other device, scan the QR code or enter the UUID, then accept the request to confirm the pairing, which will remain in place until you press 🗑.</li>

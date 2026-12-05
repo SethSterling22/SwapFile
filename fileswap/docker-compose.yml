@@ -29,6 +29,9 @@ services:
       # Anonymous usage counters for Prometheus (see README → Metrics); empty turns them off
       METRICS_PORT: 9465
       # METRICS_TOKEN: change-me   # optional: Prometheus must send it as a bearer token
+      # TURN relay (the "turn" service below): set these in .env, see .env.example
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
       # Days for "distinct devices per day" start at midnight in this time zone
       TZ: UTC
     restart: unless-stopped
@@ -38,6 +41,56 @@ services:
       timeout: 5s
       retries: 3
 
-# Re-build and run the container:
+  # TURN relay for devices that cannot connect directly (symmetric NAT: some
+  # corporate, hotel and mobile networks). Only with COMPOSE_PROFILES=turn in
+  # .env (see .env.example). It never sees file contents: transfers are
+  # end-to-end encrypted, and devices only get short-lived credentials from
+  # the fileswap service.
+  turn:
+    image: coturn/coturn:4.6
+    profiles: ["turn"]
+    # Host network: the relay ports (min-port–max-port) without hundreds of port
+    # mappings, and the real client addresses
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      # Behind a router: the public address (found on start) / this machine's LAN address
+      - --external-ip=$$(detect-external-ip)${TURN_PRIVATE_IP:+/${TURN_PRIVATE_IP}}
+      - --realm=fileswap.zip
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:-}
+      - --fingerprint
+      - --no-cli
+      - --no-tcp-relay
+      - --no-multicast-peers
+      # Never relay into private networks: without this, anyone with credentials
+      # could reach the LAN, Tailscale (100.64/10) or this machine through the relay
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.0.0.0-192.0.0.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=198.18.0.0-198.19.255.255
+      - --denied-peer-ip=224.0.0.0-255.255.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      # Bandwidth: bytes per second for each relayed connection and for all of
+      # them together, so relayed transfers cannot fill this connection's upload
+      - --max-bps=${TURN_MAX_BPS:-3000000}
+      - --bps-capacity=${TURN_TOTAL_BPS:-6000000}
+      - --user-quota=6
+      - --total-quota=60
+      - --log-file=stdout
+      - --simple-log
+
+# Re-build and run the containers:
 # sudo docker compose up --build -d
 #

@@ -322,6 +322,7 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"err.notDir":  "%s exists and is not a folder",
 		"tfr.done":    "Sent %s (%s) to %s — verified, SHA-256 %s…",
 		"tfr.doneZip": "Sent %d files as %s (%s) to %s — verified, SHA-256 %s…",
+		"tfr.relayed": "🔁 Through the relay server (TURN): no direct connection was possible. Still end-to-end encrypted.",
 		"tfr.many":    "%d items",
 
 		"nerr.NOT_A_FILE":      "%s is not a file or a folder",
@@ -365,6 +366,7 @@ Log: journalctl --user -u fileswap -f. ` + "`status`" + ` and ` + "`stop`" + ` w
 		"log.receiving":         "Receiving %s (%s) from %s…",
 		"log.receivingZip":      "Receiving %s (%d files, ~%s) from %s…",
 		"log.received":          "Saved %s (%s) from %s — SHA-256 %s… verified",
+		"log.relayed":           "  🔁 through the relay server (TURN), still end-to-end encrypted",
 		"log.receiveFailed":     "Transfer from %s failed: %s",
 		"log.receiveFailedFile": "Could not receive %s from %s: %s",
 		"log.receiveBusy":       "Refused a transfer from %s: too many at once",
@@ -668,6 +670,7 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"err.notDir":  "%s existe y no es una carpeta",
 		"tfr.done":    "%s (%s) enviado a %s; verificado, SHA-256 %s…",
 		"tfr.doneZip": "%d archivos enviados como %s (%s) a %s; verificado, SHA-256 %s…",
+		"tfr.relayed": "🔁 Por el servidor de retransmisión (TURN): no fue posible una conexión directa. Sigue cifrado de extremo a extremo.",
 		"tfr.many":    "%d elementos",
 
 		"nerr.NOT_A_FILE":      "%s no es un archivo ni una carpeta",
@@ -711,6 +714,7 @@ Registro: journalctl --user -u fileswap -f. ` + "`status`" + ` y ` + "`stop`" + 
 		"log.receiving":         "Recibiendo %s (%s) de %s…",
 		"log.receivingZip":      "Recibiendo %s (%d archivos, ~%s) de %s…",
 		"log.received":          "Guardado %s (%s) de %s; SHA-256 %s… verificado",
+		"log.relayed":           "  🔁 por el servidor de retransmisión (TURN), sigue cifrado de extremo a extremo",
 		"log.receiveFailed":     "Falló la transferencia de %s: %s",
 		"log.receiveFailedFile": "No se pudo recibir %s de %s: %s",
 		"log.receiveBusy":       "Transferencia de %s rechazada: demasiadas a la vez",

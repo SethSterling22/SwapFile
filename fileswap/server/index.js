@@ -50,6 +50,14 @@ const INDEXNOW_KEY    = PUBLIC_URL && /^[A-Za-z0-9-]{8,128}$/.test(process.env.I
 // search engines tie them to this site. Anything else is ignored.
 const SAME_AS         = (process.env.SAME_AS ?? '').split(',').map(s => s.trim())
   .filter(u => /^https:\/\/[^\s"'<>\\]+$/i.test(u));
+// TURN relay for devices that cannot reach each other directly (symmetric NAT).
+// With TURN_URLS and TURN_SECRET (coturn's static-auth-secret), every device
+// gets temporary credentials when it registers (coturn's REST scheme), renewed
+// before they expire. The relay only ever carries end-to-end encrypted traffic.
+const TURN_URLS       = (process.env.TURN_URLS ?? '').split(',').map(s => s.trim())
+  .filter(u => /^turns?:[^\s"'<>\\]+$/i.test(u));
+const TURN_SECRET     = TURN_URLS.length ? process.env.TURN_SECRET ?? '' : '';
+const TURN_TTL_S      = Math.max(600, parseInt(process.env.TURN_TTL ?? '43200', 10) || 43200); // 12 h
 // Anonymous usage counters for Prometheus, on their own port (off when empty).
 // Never publish it through the reverse proxy; METRICS_TOKEN adds a bearer token.
 const METRICS_PORT    = parseInt(process.env.METRICS_PORT ?? '', 10);
@@ -244,6 +252,15 @@ function loadIndex() {
   return indexCache;
 }
 
+// TURN credentials for one device, valid until `expires` (Unix seconds). The
+// user name carries a hash of the device code, so the relay's logs never show it.
+function turnCredentials(deviceId) {
+  const expires = Math.floor(Date.now() / 1000) + TURN_TTL_S;
+  const username = `${expires}:${crypto.createHash('sha256').update(deviceId).digest('hex').slice(0, 16)}`;
+  const credential = crypto.createHmac('sha1', TURN_SECRET).update(username).digest('base64');
+  return { expires, ice: [{ urls: TURN_URLS, username, credential }] };
+}
+
 function appVersion() {
   try { return loadIndex().version; } catch { return ''; }
 }
@@ -407,6 +424,7 @@ wss.on('connection', (ws, req) => {
   let deviceId = null;
   let msgCount = 0;
   let resetAt  = Date.now() + 60_000;
+  let iceExpires = 0; // when the TURN credentials last sent to this socket expire
   const ip = clientIp(req);
   const client = req.headers.origin ? 'browser' : 'cli';
   connsPerIp.set(ip, (connsPerIp.get(ip) ?? 0) + 1);
@@ -428,6 +446,14 @@ wss.on('connection', (ws, req) => {
     if (now > resetAt) { msgCount = 0; resetAt = now + 60_000; }
     msgCount++;
     return msgCount <= RATE_LIMIT;
+  }
+
+  // New TURN credentials for this device (nothing when TURN is not configured)
+  function iceFields() {
+    if (!TURN_SECRET) return {};
+    const { expires, ice } = turnCredentials(deviceId);
+    iceExpires = expires;
+    return { ice };
   }
 
   // (Re)start the idle timer. On expiry the socket is closed, which cleans up
@@ -465,6 +491,11 @@ wss.on('connection', (ws, req) => {
     // A bug in one handler must never take the whole server down
     try {
       handleMessage(msg);
+      // Long-lived connections (a CLI node pings for days) get new TURN
+      // credentials once half the lifetime of the current ones has gone by
+      if (TURN_SECRET && self() && iceExpires - Date.now() / 1000 < TURN_TTL_S / 2) {
+        sendSelf({ type: 'ice', ...iceFields() });
+      }
     } catch (err) {
       console.error(`[ws] ${ip} error handling ${msg.type}:`, err);
       sendSelf({ type: 'error', code: 'INTERNAL', message: 'Error interno del servidor' });
@@ -531,7 +562,7 @@ wss.on('connection', (ws, req) => {
         }
 
         // `app` lets web clients notice that a newer version is being served
-        sendSelf({ type: 'registered', deviceId, app: appVersion() });
+        sendSelf({ type: 'registered', deviceId, app: appVersion(), ...iceFields() });
 
         // Exchange presence only with devices that also list us as paired
         for (const [pairedId, peer] of mutualPeers(deviceId)) {

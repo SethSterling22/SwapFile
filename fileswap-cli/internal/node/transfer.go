@@ -232,6 +232,9 @@ func (n *Node) finishReceive(tid string, x *xfer, opened chan *transfer.Receiver
 		return
 	}
 	n.opts.Log("received", res.Path, fmtBytes(res.Meta.Size), from, res.SHA256[:12])
+	if x.conn.Relayed() {
+		n.opts.Log("relayed")
+	}
 	// Give the ack time to leave before closing; the sender closes first normally.
 	time.Sleep(lingerAfterResult)
 	x.conn.Close()
@@ -263,6 +266,8 @@ type SendResult struct {
 	Size   int64         `json:"size"`  // bytes sent (the ZIP's size for several files)
 	Items  int           `json:"items"` // files in the ZIP, 0 for a single file
 	SHA256 string        `json:"sha256"`
+	// Relayed: the connection went through the TURN relay
+	Relayed bool `json:"relayed,omitempty"`
 }
 
 // Send transfers files to a paired device (code, prefix or name). A single
@@ -429,7 +434,7 @@ func (n *Node) send(ctx context.Context, ref string, paths []string, progress tr
 		return nil, err
 	}
 	n.opts.Log("sent", name, fmtBytes(sent.Load()), pair.Name, sum[:12])
-	return &SendResult{Peer: pair, Name: name, Size: sent.Load(), Items: len(entries), SHA256: sum}, nil
+	return &SendResult{Peer: pair, Name: name, Size: sent.Load(), Items: len(entries), SHA256: sum, Relayed: conn.Relayed()}, nil
 }
 
 // counter counts the bytes read through it.

@@ -184,7 +184,7 @@ What this does not cover: the web app's own code (a browser runs whatever `index
 
 ### Transfers
 
-- One WebRTC connection per transfer, straight between the two devices (DTLS-encrypted in transit, and authenticated with the signed SDP above). STUN (`stun.l.google.com`) helps cross NATs; there is no TURN relay yet.
+- One WebRTC connection per transfer, straight between the two devices (DTLS-encrypted in transit, and authenticated with the signed SDP above). STUN (`stun.l.google.com`) helps cross NATs, and when the server has a TURN relay (it gives the node temporary credentials) a connection that cannot be direct goes through it, still end-to-end encrypted: `tfr` and the receive log say so with a 🔁 line. `FILESWAP_FORCE_RELAY=1` forces every connection through the relay, to test it.
 - Received files are written to a hidden `.fileswap-*.part` file and renamed only after the size and SHA-256 match, so a cut transfer never leaves a truncated file. Names are reduced to a plain file name and never overwrite: `report.pdf`, `report (1).pdf`, `backup (1).tar.gz`.
 - The receiver checks free disk space as soon as the file is announced and refuses with `NO_SPACE`.
 - Failures end quickly and on both sides: cancel (Ctrl+C / the web app's Cancel), connection lost (10 s), no progress (30 s, or 5 s once the other device is reported offline), no confirmation (60 s). Up to 4 incoming transfers at once.
@@ -269,7 +269,8 @@ fileswap-cli/
 - [x] Several files and folders as one ZIP built while sending (CLI and web app)
 - [x] Clipboard per node (texts and files, 24 h, 500 MB), browsable by paired devices, offline preview
 - [x] **E2E** — Protocol v2 end-to-end authentication shared with the web app: signed offers/answers, pinned keys, pairing link with fingerprint and token, safety codes (`verify`)
-- [ ] Later — resume, TURN
+- [x] TURN relay (credentials from the server, 🔁 when a transfer is relayed, `FILESWAP_FORCE_RELAY=1`)
+- [ ] Later — resume
 
 ---
 

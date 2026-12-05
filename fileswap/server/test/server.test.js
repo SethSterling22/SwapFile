@@ -204,6 +204,38 @@ test('idle sessions are closed (not silently dropped) after SESSION_TTL_MS', asy
   }
 });
 
+test('TURN: registered devices get temporary credentials only when TURN is configured', async () => {
+  const a = await device(srv.port);
+  assert.equal(a.msgs.find(m => m.type === 'registered').ice, undefined, 'no TURN configured');
+  a.close();
+
+  const s = await startServer({
+    TURN_URLS: 'turn:turn.example.org:3478, turns:turn.example.org:5349,http://nope,turn:"bad"',
+    TURN_SECRET: 'test-secret',
+    TURN_TTL: '3600',
+  });
+  try {
+    const b = await device(s.port);
+    const [ice] = b.msgs.find(m => m.type === 'registered').ice;
+    assert.deepEqual(ice.urls, ['turn:turn.example.org:3478', 'turns:turn.example.org:5349']);
+    const [expires, user] = ice.username.split(':');
+    const left = Number(expires) - Date.now() / 1000;
+    assert.ok(left > 3590 && left <= 3600, `expires in ${left} s`);
+    // The user name hides the device code; the password is coturn's HMAC-SHA1 of it
+    assert.equal(user, crypto.createHash('sha256').update(b.id).digest('hex').slice(0, 16));
+    assert.ok(!ice.username.includes(b.id));
+    assert.equal(ice.credential, crypto.createHmac('sha1', 'test-secret').update(ice.username).digest('base64'));
+    // Fresh credentials are not resent on every message, only when they get old
+    b.json({ type: 'ping' });
+    await wait(50);
+    assert.ok(got(b, m => m.type === 'pong'));
+    assert.ok(!got(b, m => m.type === 'ice'));
+    b.close();
+  } finally {
+    s.proc.kill();
+  }
+});
+
 test('health endpoint responds', async () => {
   const res = await fetch(`http://localhost:${srv.port}/health`);
   assert.equal(res.status, 200);
