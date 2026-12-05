@@ -396,7 +396,10 @@ test('without PUBLIC_URL: robots.txt allows the app, no sitemap, and unknown pat
 });
 
 test('with PUBLIC_URL: sitemap, canonical URL, preview image and structured data', async () => {
-  const s = await startServer({ PUBLIC_URL: 'https://www.example.org/' });
+  const s = await startServer({
+    PUBLIC_URL: 'https://www.example.org/',
+    SAME_AS: 'https://x.com/example, javascript:alert(1),https://www.linkedin.com/company/example,https://bad.example/"x',
+  });
   try {
     const base = `http://localhost:${s.port}`;
     assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Sitemap: https:\/\/www\.example\.org\/sitemap\.xml/);
@@ -415,7 +418,16 @@ test('with PUBLIC_URL: sitemap, canonical URL, preview image and structured data
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1]);
     const app = ld['@graph'].find(n => n['@type'] === 'WebApplication');
     assert.equal(app.url, 'https://www.example.org/');
-    assert.deepEqual(ld['@graph'].find(n => n['@type'] === 'Organization').sameAs, ['https://github.com/SethSterling22/SwapFile']);
+    // The brand's other name, the CLI, and only the valid profiles from SAME_AS
+    const org = ld['@graph'].find(n => n['@type'] === 'Organization');
+    assert.deepEqual(org.sameAs, ['https://github.com/SethSterling22/SwapFile', 'https://x.com/example', 'https://www.linkedin.com/company/example']);
+    assert.equal(org.logo, 'https://www.example.org/icon-512.png');
+    assert.deepEqual(ld['@graph'].find(n => n['@type'] === 'WebSite').alternateName, ['FileSwap.zip', 'fileswap.zip']);
+    assert.equal(app.alternateName, 'FileSwap.zip');
+    assert.ok(app.featureList.length > 0);
+    const cli = ld['@graph'].find(n => n['@type'] === 'SoftwareApplication');
+    assert.equal(cli.operatingSystem, 'Linux');
+    assert.equal(cli.downloadUrl, 'https://github.com/SethSterling22/SwapFile/releases/latest');
     // The structured data is not a script the CSP has to allow, and the app scripts still are
     const csp = res.headers.get('content-security-policy');
     for (const [, body] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
@@ -429,6 +441,7 @@ test('with PUBLIC_URL: sitemap, canonical URL, preview image and structured data
     assert.match(enHtml, /<title>FileSwap — Send files between your devices/);
     assert.match(enHtml, /<link rel="canonical" href="https:\/\/www\.example\.org\/en" \/>/);
     assert.match(enHtml, /<meta property="og:locale" content="en_US" \/>/);
+    assert.match(enHtml, /<meta property="og:image:alt" content="FileSwap: send files/);
     assert.equal(en.headers.get('content-security-policy'), csp);
     const es = await (await fetch(`${base}/es`)).text();
     assert.match(es, /<html lang="es">/);
