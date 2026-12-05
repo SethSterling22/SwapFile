@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 
 	"github.com/pion/webrtc/v4"
@@ -15,6 +16,34 @@ import (
 
 // ICEServers matches the web client.
 var ICEServers = []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"}}}
+
+// TURN relay servers with temporary credentials, from the signaling server
+// (registered / ice), for networks where a direct connection fails.
+var (
+	turnMu sync.Mutex
+	turn   []webrtc.ICEServer
+)
+
+// forceRelay sends every connection through the TURN relay, to test it
+// (FILESWAP_FORCE_RELAY=1, like ?relay in the web app).
+var forceRelay = os.Getenv("FILESWAP_FORCE_RELAY") == "1"
+
+// SetTURN replaces the TURN servers used by new connections.
+func SetTURN(servers []webrtc.ICEServer) {
+	turnMu.Lock()
+	defer turnMu.Unlock()
+	turn = servers
+}
+
+func configuration() webrtc.Configuration {
+	turnMu.Lock()
+	defer turnMu.Unlock()
+	cfg := webrtc.Configuration{ICEServers: append(append([]webrtc.ICEServer{}, ICEServers...), turn...)}
+	if forceRelay {
+		cfg.ICETransportPolicy = webrtc.ICETransportPolicyRelay
+	}
+	return cfg
+}
 
 const maxQueuedCandidates = 64
 
@@ -70,7 +99,7 @@ type Conn struct {
 
 // New creates a connection whose signals go through send.
 func New(tid string, send func(Signal) error) (*Conn, error) {
-	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: ICEServers})
+	pc, err := webrtc.NewPeerConnection(configuration())
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +112,20 @@ func New(tid string, send func(Signal) error) (*Conn, error) {
 		_ = send(Signal{Type: "candidate", TID: tid, Candidate: &init})
 	})
 	return c, nil
+}
+
+// Relayed tells whether the connection goes through a TURN relay (slower,
+// and still end-to-end encrypted). False until it is connected.
+func (c *Conn) Relayed() bool {
+	sctp := c.PC.SCTP()
+	if sctp == nil {
+		return false
+	}
+	pair, err := sctp.Transport().ICETransport().GetSelectedCandidatePair()
+	if err != nil || pair == nil {
+		return false
+	}
+	return pair.Local.Typ == webrtc.ICECandidateTypeRelay || pair.Remote.Typ == webrtc.ICECandidateTypeRelay
 }
 
 // Offer creates and sends the offer (sender side). Create the DataChannel first.

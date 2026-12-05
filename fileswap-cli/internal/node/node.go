@@ -9,6 +9,7 @@ package node
 import (
 	"context"
 	"crypto/ecdsa"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/identity"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/peer"
 	"github.com/SethSterling22/SwapFile/fileswap-cli/internal/signaling"
+	"github.com/pion/webrtc/v4"
 )
 
 // Error codes returned by Node operations, also sent over the control socket.
@@ -263,6 +265,11 @@ func errString(err error) string {
 
 func (n *Node) handle(m signaling.Msg) {
 	switch m.Type {
+	case "registered", "ice":
+		var servers []webrtc.ICEServer
+		if len(m.ICE) > 0 && json.Unmarshal(m.ICE, &servers) == nil {
+			peer.SetTURN(servers)
+		}
 	case "presence":
 		n.mu.Lock()
 		was := n.presence[m.DeviceID]

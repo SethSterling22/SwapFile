@@ -54,7 +54,8 @@ Endpoint: `ws://<host>:<port>/ws` (or `wss://` behind TLS). Every message is a J
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `registered` | `deviceId`, `app` | Registration accepted; `deviceId` is this node's code. `app` is the version of the web app the server serves now (a hash of `index.html`): a browser tab whose page has another version offers to reload |
+| `registered` | `deviceId`, `app`, `ice` *(optional)* | Registration accepted; `deviceId` is this node's code. `app` is the version of the web app the server serves now (a hash of `index.html`): a browser tab whose page has another version offers to reload. `ice`: TURN servers with temporary credentials, when the server has a relay ([§3](#3-webrtc-setup-signaldata)) |
+| `ice` | `ice` | New TURN credentials, sent once half the lifetime of the previous ones has gone by (long-lived connections, like a CLI node). Replace the old ones; connections already open keep working |
 | `presence` | `deviceId`, `name`, `kind`, `online`, `key` *(v2)* | A mutually paired device came online / went offline (also sent for each online peer right after `register`). `key` comes with `online: true` when the device registered one |
 | `pair-request` | `from: {id, name, kind, key}`, `proof` | Someone wants to pair with this node. `key` *(v2)* and `proof` *(v2)* only when the requester sent them |
 | `pair-accepted` | `from: {id, name, kind, key}` | Our request was accepted. Add `from.id` to the local pairs and re-`register` |
@@ -102,7 +103,8 @@ Each transfer uses **its own `RTCPeerConnection`**, identified by a transfer id 
 
 - `tid` *(v1)*: 16 random bytes as 32 hex characters, chosen by the sender. The receiver echoes it in its `answer` and candidates. A `tid` belongs to one peer: signals from another device with the same `tid` are ignored.
 - Candidates that arrive before the remote description is set must be **queued** and added after `setRemoteDescription` (they used to be dropped).
-- ICE servers: `stun:stun.l.google.com:19302`, `stun:stun1.l.google.com:19302`. No TURN yet.
+- ICE servers: `stun:stun.l.google.com:19302`, `stun:stun1.l.google.com:19302`, plus the TURN servers in `registered.ice` / `ice` when the server has a relay.
+- **TURN relay**: when the two devices cannot reach each other directly (symmetric NAT), ICE falls back to the relay. `ice` is `[{urls: ["turn:host:3478?transport=udp", …], username, credential}]`, an `RTCIceServer` list. The credentials follow coturn's REST scheme: `username` is `<expiry, Unix seconds>:<16 hex characters of SHA-256(device code)>` (the relay never sees the code) and `credential` is base64 HMAC-SHA1 of `username` with the secret the server shares with the relay; they last `TURN_TTL` (12 h by default). The relay only carries DTLS packets, so what goes through it stays end-to-end encrypted ([§6](#6-end-to-end-encryption-v2)). Clients show when a transfer is relayed (it is slower): the web app in the transfer window, the CLI with a 🔁 line. To test the relay, force it: `?relay` in the web app's address, `FILESWAP_FORCE_RELAY=1` for the CLI.
 - Receivers must ignore signals from devices they are not paired with, even though the server already filters them.
 - A connection is closed when its transfer ends; it is never reused for another transfer.
 - `abort` ends a transfer early so the other side does not wait for a timeout. `reason` is one of `CANCELLED` (the user cancelled), `BUSY` (too many transfers at once; the CLI accepts 4), `NOT_RECEIVING` (the node is not online to receive — `fileswap start` is not running —, e.g. a one-shot `fileswap peers`), `E2E_FAILED` *(v2: a missing or wrong signature, or a device whose key changed — [§6](#6-end-to-end-encryption-v2))*, `ERROR`. The receiver discards partial data. An abort is not sent to a device the server reports offline.
@@ -238,7 +240,7 @@ ICE candidates are not signed: they only say where to connect, and DTLS refuses 
 ### What it does not cover
 
 - **The web app's own code.** A browser runs the `index.html` that the server serves. Whoever controls the server could serve a page that leaks keys or files. The CLI is not affected: its code is on the machine.
-- **Metadata.** The server still sees which devices are paired, when they are online and when a transfer starts — never names of files, sizes or content.
+- **Metadata.** The server still sees which devices are paired, when they are online and when a transfer starts — never names of files, sizes or content. When a transfer goes through the TURN relay, the relay sees both devices' IP addresses and how many bytes pass, never the content.
 
 ## Compatibility
 

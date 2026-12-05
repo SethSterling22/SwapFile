@@ -88,6 +88,9 @@ func runTfr(e *env, args []string) error {
 	} else {
 		fmt.Fprintln(e.out, fmt.Sprintf(t("tfr.done"), res.Name, fmtSize(res.Size), res.Peer.Name, res.SHA256[:16]))
 	}
+	if res.Relayed {
+		fmt.Fprintln(e.out, t("tfr.relayed"))
+	}
 	return nil
 }
 

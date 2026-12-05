@@ -41,6 +41,7 @@ type Msg struct {
 	From     json.RawMessage `json:"from,omitempty"`  // {id,name,kind,key} in pair-*, a code in signal
 	By       string          `json:"by,omitempty"`
 	Data     json.RawMessage `json:"data,omitempty"`
+	ICE      json.RawMessage `json:"ice,omitempty"` // registered / ice: TURN servers with temporary credentials
 	Code     string          `json:"code,omitempty"`
 	Message  string          `json:"message,omitempty"`
 }
