@@ -91,7 +91,10 @@ services:
       # them together, so relayed transfers cannot fill this connection's upload
       - --max-bps=${TURN_MAX_BPS:-3000000}
       - --bps-capacity=${TURN_TOTAL_BPS:-6000000}
-      - --user-quota=6
+      # Allocations per device at once. A browser asks for one per network interface
+      # and transport (LAN, VPN… × UDP, TCP) on every connection, even when it ends
+      # up direct, and an unclosed one lasts up to 10 min: 6 ran out (486 errors)
+      - --user-quota=20
       - --total-quota=60
       - --log-file=stdout
       - --simple-log
