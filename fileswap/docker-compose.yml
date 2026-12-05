@@ -59,6 +59,11 @@ services:
       - --max-port=49200
       # Behind a router: the public address (found on start) / this machine's LAN address
       - --external-ip=$$(detect-external-ip)${TURN_PRIVATE_IP:+/${TURN_PRIVATE_IP}}
+      # Only that address: by default coturn also relays from Docker bridges, VPNs
+      # and IPv6, which the public address doesn't map to, so those connections
+      # would fail. Without a router (a VPS) the public address is the machine's own
+      - --listening-ip=${TURN_PRIVATE_IP:-$$(detect-external-ip)}
+      - --relay-ip=${TURN_PRIVATE_IP:-$$(detect-external-ip)}
       - --realm=fileswap.zip
       - --use-auth-secret
       - --static-auth-secret=${TURN_SECRET:-}
