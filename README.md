@@ -225,7 +225,7 @@ docker run -p 7341:3000 fileswap
 
 Some networks (corporate, hotel, some mobile carriers) use symmetric NAT, where a direct connection between two devices is not possible. A TURN relay passes the traffic along instead. It only sees DTLS packets: what goes through it stays end-to-end encrypted. `docker-compose.yml` has a `turn` service ([coturn](https://github.com/coturn/coturn)) that only starts when `.env` turns it on:
 
-1. In `fileswap/`, copy `.env.example` to `.env` and fill it in: `COMPOSE_PROFILES=turn`, `TURN_SECRET` (`openssl rand -hex 32`), `TURN_URLS` (this machine's public name, port 3478, UDP and TCP) and `TURN_PRIVATE_IP` (its LAN address).
+1. In `fileswap/`, copy `.env.example` to `.env` and fill it in: `COMPOSE_PROFILES=turn`, `TURN_SECRET` (`openssl rand -hex 32`), `TURN_URLS` (this machine's public name, port 3478, UDP and TCP) and `TURN_PRIVATE_IP` (its LAN address; coturn listens and relays only there, and without it uses the public address, as on a VPS).
 2. In the router, forward to that machine **3478/udp, 3478/tcp and 49160–49200/udp** (the relay ports).
 3. `sudo docker compose up --build -d`, then check `docker compose logs turn`.
 
