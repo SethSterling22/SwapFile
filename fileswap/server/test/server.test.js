@@ -30,9 +30,9 @@ const secret = () => crypto.randomBytes(32).toString('hex');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // Connects, registers and resolves once the server confirms with `registered`
-function device(port, { secret: s = secret(), name = 'dev', pairedIds = [], kind, key, headers } = {}) {
+function device(port, { secret: s = secret(), name = 'dev', pairedIds = [], kind, key, headers, autoPong = true } = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://localhost:${port}/ws`, { headers });
+    const ws = new WebSocket(`ws://localhost:${port}/ws`, { headers, autoPong });
     ws.msgs = [];
     ws.secret = s;
     ws.on('message', m => {
@@ -201,6 +201,25 @@ test('idle sessions are closed (not silently dropped) after SESSION_TTL_MS', asy
     again.close();
   } finally {
     short.proc.kill();
+  }
+});
+
+test('a connection that stops answering pings is dropped and its pairs see it go offline', async () => {
+  const fast = await startServer({ HEARTBEAT_MS: '150' });
+  try {
+    const a = await device(fast.port);
+    const dead = await device(fast.port, { autoPong: false });
+    await pair(a, dead);
+    const code = await new Promise(r => dead.on('close', c => r(c)));
+    assert.equal(code, 1006); // terminated, no close frame: as a dead connection would be
+    await wait(50);
+    assert.ok(got(a, m => m.type === 'presence' && m.deviceId === dead.id && m.online === false));
+    // A connection that answers stays open
+    await wait(400);
+    assert.equal(a.readyState, WebSocket.OPEN);
+    a.close();
+  } finally {
+    fast.proc.kill();
   }
 });
 
